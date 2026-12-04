@@ -41,6 +41,9 @@ server and a first desktop app. There is no crawler or scanner yet. See
   back to the exchange they came from. In the desktop app, Repeater tabs
   are saved in the project, can be grouped into collections and keep
   their own send history.
+- **Inspector.** Headers, cookies, query and form parameters, JSON bodies
+  and decoded JWTs next to the raw message. Edits rewrite only the part
+  changed, so the raw text stays exact.
 - **Variables and diff.** Project variables written `{{name}}` fill in
   tokens and other values at send time. Any two requests or responses can
   be compared side by side.
@@ -85,6 +88,7 @@ krypton proxy --listen 127.0.0.1:8081 --intercept-https
 # Look at what was captured.
 krypton traffic list --in-scope
 krypton traffic show <id>
+krypton inspect <id>        # headers, cookies, parameters, JWT claims
 krypton traffic ws <id>     # messages of a WebSocket connection
 krypton sitemap list --in-scope
 krypton sitemap show <endpoint-id>

@@ -59,6 +59,10 @@ intercepted connection. See the
 **application** implements `CaptureSink` and `InterceptPolicy` for the
 proxy and exposes every operation clients need.
 
+**codec** holds plain functions over message text and bytes: the
+Inspector's lenient parser and span-preserving edits, JWT decoding and
+encodings. It never decides how traffic is relayed (ADR 0009).
+
 **mcp-server** maps MCP tool calls onto application methods. See
 [ADR 0003](docs/decisions/0003-mcp-server.md).
 

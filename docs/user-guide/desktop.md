@@ -55,6 +55,22 @@ scope and "mixed" when some of it is. Scope uses the current rules, so a
 rule change shows up straight away. **Latest in Repeater** loads the most
 recent request for the endpoint, credentials included, and is audited.
 
+## Inspector
+
+**Raw** and **Inspector** switch a message between its text and a
+structured view: the start line, headers, query parameters, cookies,
+Set-Cookie headers, form fields, a JSON body and any JWTs found anywhere
+in the message, with their claims, issue and expiry times, and notes
+such as an unsigned token. It is editable in Repeater and Intercept and
+read-only in Traffic and for responses.
+
+Editing a field changes only that part of the raw text: header order,
+line endings and every other parameter stay exactly as they were. Query
+and form values are shown decoded and encoded again when you change them.
+With **Update Content-Length** ticked, body edits correct the length. A
+JSON body is edited as text and applied when it is valid JSON. Token
+signatures are never checked.
+
 ## Repeater
 
 Each tab holds a target and a raw request and is saved in the project as

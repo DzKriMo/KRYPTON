@@ -7,6 +7,12 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Inspector: headers, cookies, query and form parameters, Set-Cookie,
+  JSON bodies and decoded JWTs (claims, times, unsigned and expired
+  notes) next to the raw message in Repeater, Intercept and Traffic.
+  Edits rewrite only the edited part of the raw text and can update
+  Content-Length. `krypton inspect <id>` prints the same view. New
+  `krypton-codec` crate.
 - Repeater workspace: several tabs that are saved in the project, named
   collections that keep tabs after they are closed, and a send history
   per tab. Project variables written `{{name}}` are filled in at send

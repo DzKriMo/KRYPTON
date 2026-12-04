@@ -47,7 +47,8 @@ Goal: a manual engagement without needing another proxy.
       ([ADR 0007](docs/decisions/0007-site-map.md))
 - [x] Repeater tabs, collections, variables and response diff
       ([ADR 0008](docs/decisions/0008-repeater-workspace.md))
-- [ ] Inspector: headers, cookies, JWT, parameters
+- [x] Inspector: headers, cookies, JWT, parameters
+      ([ADR 0009](docs/decisions/0009-inspector.md))
 - [ ] Decoder and Comparer
 - [ ] Match-and-replace rules, upstream proxy, proxy authentication
 - [ ] Installers, signed releases and updates
