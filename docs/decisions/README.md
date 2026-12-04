@@ -9,3 +9,4 @@ changes, add a new record that supersedes the old one.
 | [0001](0001-http-proxy-architecture.md) | HTTP proxy built on a hand-written HTTP/1.x relay | Accepted |
 | [0002](0002-project-storage.md) | SQLite for metadata, files for message bytes | Accepted |
 | [0003](0003-mcp-server.md) | Minimal MCP server without an SDK, stdio first | Accepted |
+| [0004](0004-http2-support.md) | HTTP/2 through the h2 crate, recorded as normalized messages | Accepted |

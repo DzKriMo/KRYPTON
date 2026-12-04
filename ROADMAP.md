@@ -18,7 +18,9 @@ of the [specification](docs/specification-v0.1.md).
 
 - [x] HTTPS interception following the
       [TLS trust model](docs/architecture/tls-trust-model.md)
-- [ ] HTTP/2 spike and decision record
+- [x] HTTP/2 spike and decision record
+- [ ] HTTP/2 relaying as decided in
+      [ADR 0004](docs/decisions/0004-http2-support.md)
 - [x] Fuzz the head parser, framing and chunked relay
 - [ ] History retention limits and blob cleanup
 - [ ] Project export with redaction

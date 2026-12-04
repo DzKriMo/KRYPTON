@@ -86,6 +86,7 @@ with an `https://` URL. If no, the tunnel is spliced blind.
 
 ## Things that are deliberately missing
 
-- HTTP/2. Needs its own spike before the proxy design is settled.
+- HTTP/2. The design is settled in
+  [ADR 0004](docs/decisions/0004-http2-support.md) but not built yet.
 - Anything that sends traffic on its own (Repeater, crawler, scanner).
   Those will go through the application layer and the scope engine.
