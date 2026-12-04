@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+krypton-codec.workspace = true
 krypton-domain.workspace = true
 krypton-http-model.workspace = true
 krypton-proxy.workspace = true

@@ -60,6 +60,18 @@ enum Command {
     Vars(VarsCommand),
     /// Compare two stored messages line by line.
     Diff(DiffArgs),
+    /// Show a stored message as headers, cookies, parameters, JSON and
+    /// decoded JWTs.
+    Inspect {
+        id: String,
+        /// Which message to read.
+        #[arg(long, value_enum, default_value = "request")]
+        part: PartArg,
+        /// Show credential headers (and tokens in them) instead of
+        /// redacting them. Audited.
+        #[arg(long)]
+        reveal: bool,
+    },
     /// Endpoints found in captured traffic, by host and path.
     #[command(subcommand)]
     Sitemap(SitemapCommand),
@@ -342,6 +354,7 @@ fn main() -> anyhow::Result<()> {
         Command::Traffic(cmd) => commands::traffic(&cli.project, cmd),
         Command::Vars(cmd) => commands::vars(&cli.project, cmd),
         Command::Diff(args) => commands::diff(&cli.project, args),
+        Command::Inspect { id, part, reveal } => commands::inspect(&cli.project, &id, part, reveal),
         Command::Sitemap(cmd) => commands::sitemap(&cli.project, cmd),
         Command::Send(args) => commands::send(&cli.project, args),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),

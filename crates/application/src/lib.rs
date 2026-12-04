@@ -7,6 +7,7 @@
 mod capture;
 mod diff;
 mod holds;
+mod inspector;
 mod intercept;
 mod repeater;
 mod service;
@@ -18,6 +19,7 @@ mod workspace;
 pub use diff::{Comparison, DiffKind, DiffLine, DiffRow, DiffSide, diff_lines};
 pub use holds::{HoldRules, InterceptSession};
 pub use intercept::InterceptMode;
+pub use krypton_codec as codec;
 pub use krypton_proxy::client::ClientOptions;
 pub use krypton_proxy::{HeldRequest, WebSocketRegistry};
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};

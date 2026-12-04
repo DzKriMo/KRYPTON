@@ -444,6 +444,95 @@ pub fn vars(project: &Path, command: VarsCommand) -> Result<()> {
     Ok(())
 }
 
+pub fn inspect(project: &Path, id: &str, part: PartArg, reveal: bool) -> Result<()> {
+    use krypton_application::codec::inspect::{Param, StartLine};
+
+    let app = open(project)?;
+    let part = match part {
+        PartArg::Request => MessagePart::Request,
+        PartArg::Response => MessagePart::Response,
+    };
+    let redaction = if reveal {
+        Redaction::Reveal
+    } else {
+        Redaction::Redact
+    };
+    let p = app.inspect_exchange(&Actor::Cli, parse_exchange_id(id)?, part, redaction)?;
+    match &p.start_line {
+        StartLine::Request {
+            method,
+            target,
+            version,
+        } => println!("Request: {method} {target} {version}"),
+        StartLine::Response {
+            version,
+            status,
+            reason,
+        } => println!(
+            "Response: {version} {} {reason}",
+            status.map(|s| s.to_string()).unwrap_or_default()
+        ),
+        StartLine::Unknown { text } => println!("Start line: {text}"),
+    }
+    let section = |title: &str, count: usize| {
+        if count > 0 {
+            println!();
+            println!("{title} ({count})");
+        }
+    };
+    section("Headers", p.headers.len());
+    for h in &p.headers {
+        println!("  {}: {}", h.name, h.value);
+    }
+    let params = |title: &str, list: &[Param]| {
+        section(title, list.len());
+        for item in list {
+            let note = if item.lossy {
+                "  (not valid UTF-8)"
+            } else {
+                ""
+            };
+            println!("  {} = {}{note}", item.name, item.value);
+        }
+    };
+    params("Query parameters", &p.query);
+    params("Cookies", &p.cookies);
+    section("Set-Cookie", p.set_cookies.len());
+    for c in &p.set_cookies {
+        println!("  {} = {}  [{}]", c.name, c.value, c.attributes.join("; "));
+    }
+    params("Form parameters", &p.form);
+    if let Some(encoding) = &p.body.encoding {
+        println!();
+        println!("Body: {} bytes, {encoding} encoded", p.body.size);
+    }
+    if let Some(json) = &p.body.json {
+        println!();
+        println!("JSON body");
+        for line in json.lines() {
+            println!("  {line}");
+        }
+    }
+    for jwt in &p.jwts {
+        println!();
+        println!(
+            "JWT in {}: alg {}, {}",
+            jwt.location,
+            jwt.alg.as_deref().unwrap_or("?"),
+            if jwt.signed { "signed" } else { "not signed" }
+        );
+        println!("  header {}", jwt.header);
+        println!("  claims {}", jwt.claims);
+        for (claim, at) in &jwt.times {
+            println!("  {claim} {at}");
+        }
+        for note in &jwt.notes {
+            println!("  note: {note}");
+        }
+    }
+    Ok(())
+}
+
 pub fn diff(project: &Path, args: DiffArgs) -> Result<()> {
     let app = open(project)?;
     let part = match args.part {
