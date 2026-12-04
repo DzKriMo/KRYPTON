@@ -98,5 +98,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues go through
 
 ## License
 
-Not chosen yet. The specification proposes Apache 2.0; until a LICENSE file
-is added, no license is granted.
+Copyright 2026 DzKriMo.
+
+Licensed under the [Apache License, Version 2.0](LICENSE). Unless you say
+otherwise, any contribution you submit is licensed under the same terms.

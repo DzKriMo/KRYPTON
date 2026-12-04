@@ -4,6 +4,7 @@ description = "Project persistence for KRYPTON: SQLite metadata and a file blob 
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]
