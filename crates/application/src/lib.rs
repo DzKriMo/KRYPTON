@@ -16,7 +16,10 @@ mod variables;
 mod websocket;
 mod workspace;
 
-pub use diff::{Comparison, DiffKind, DiffLine, DiffRow, DiffSide, diff_lines};
+pub use diff::{
+    CompareMode, CompareOptions, Comparison, DiffKind, DiffLine, DiffRow, DiffSide,
+    compare_content, diff_lines, diff_text,
+};
 pub use holds::{HoldRules, InterceptSession};
 pub use intercept::InterceptMode;
 pub use krypton_codec as codec;

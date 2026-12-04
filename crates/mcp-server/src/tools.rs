@@ -5,7 +5,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use krypton_application::{
-    DiffKind, DiffRow, DiffSide, Krypton, MessagePart, Redaction, SendRequest, SiteMapQuery,
+    CompareOptions, DiffKind, DiffRow, DiffSide, Krypton, MessagePart, Redaction, SendRequest,
+    SiteMapQuery,
 };
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, ExchangeRecord, TrafficQuery};
 use krypton_http_model::crlf_head;
@@ -645,6 +646,7 @@ fn compare(app: &Krypton, actor: &Actor, args: &Value) -> Outcome {
                 side(&args.left_exchange_id)?,
                 side(&args.right_exchange_id)?,
                 Redaction::Redact,
+                &CompareOptions::default(),
             )
             .map_err(|e| e.to_string())?;
         let differing: Vec<&DiffRow> = c

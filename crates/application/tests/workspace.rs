@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use krypton_application::{
-    AppError, ClientOptions, DiffKind, DiffSide, Krypton, MessagePart, NewTab, Redaction,
-    SendRequest, default_client_options,
+    AppError, ClientOptions, CompareOptions, DiffKind, DiffSide, Krypton, MessagePart, NewTab,
+    Redaction, SendRequest, default_client_options,
 };
 use krypton_domain::Actor;
 use krypton_scope::{HostMatcher, ScopeRule};
@@ -176,6 +176,7 @@ async fn sends_use_variables_join_tab_history_and_can_be_compared() {
             side(first.id),
             side(second.id),
             Redaction::Redact,
+            &CompareOptions::default(),
         )
         .expect("compare");
     assert!(!comparison.identical);
