@@ -39,6 +39,12 @@ pub enum AppError {
     Target(#[from] TargetError),
     #[error("{0}")]
     NotFound(String),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("not permitted: {0}")]
+    NotPermitted(String),
+    #[error("out of scope: {}", .0.explanation)]
+    OutOfScope(Decision),
 }
 
 type Result<T> = std::result::Result<T, AppError>;
@@ -101,6 +107,10 @@ impl Krypton {
         Ok(Self {
             store: Arc::new(Store::open(dir)?),
         })
+    }
+
+    pub(crate) fn store(&self) -> &Store {
+        &self.store
     }
 
     pub fn project(&self) -> Result<ProjectInfo> {

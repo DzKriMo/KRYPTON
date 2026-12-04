@@ -56,6 +56,7 @@ impl ProxyRecorder {
             duration_ms: Some(u64::try_from(ex.duration.as_millis()).unwrap_or(u64::MAX)),
             in_scope,
             error: ex.error,
+            parent: None,
         };
         self.store.insert_exchange(&record)?;
         Ok(record)

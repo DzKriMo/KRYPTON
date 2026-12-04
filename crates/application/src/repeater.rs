@@ -1,0 +1,232 @@
+//! Sending requests on the user's behalf. Every send, whichever client asks
+//! for it, goes through [`Krypton::send_request`], which checks scope
+//! against the real destination and writes an audit entry whether the
+//! send is allowed or refused.
+
+use std::fmt;
+use std::str::FromStr;
+
+use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, ExchangeRecord, Source};
+use krypton_proxy::client::{self, ClientOptions};
+use serde::Serialize;
+use url::Url;
+
+use crate::service::{AppError, Krypton};
+
+/// Setting that controls whether MCP clients may send traffic.
+const MCP_SEND_SETTING: &str = "mcp.send";
+
+/// Whether MCP clients may send requests in this project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpSendPolicy {
+    /// MCP clients cannot send anything. The default.
+    Off,
+    /// MCP clients may send requests to in-scope targets, within the
+    /// server's quota.
+    InScope,
+}
+
+impl fmt::Display for McpSendPolicy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            McpSendPolicy::Off => "off",
+            McpSendPolicy::InScope => "in_scope",
+        })
+    }
+}
+
+impl FromStr for McpSendPolicy {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "off" => Ok(McpSendPolicy::Off),
+            "in_scope" | "in-scope" => Ok(McpSendPolicy::InScope),
+            other => Err(format!(
+                "unknown MCP send policy `{other}`; expected `off` or `in-scope`"
+            )),
+        }
+    }
+}
+
+/// A request to send.
+#[derive(Debug, Clone)]
+pub struct SendRequest {
+    /// `scheme://host[:port]` to send to.
+    pub target: String,
+    /// The raw request, sent byte for byte (except that an absolute URL in
+    /// the request line becomes origin form).
+    pub request: Vec<u8>,
+    /// The exchange this request was derived from, if any.
+    pub parent: Option<ExchangeId>,
+}
+
+/// Client settings for sending to real servers: verification against the
+/// Mozilla roots and the default timeouts and capture limit.
+pub fn default_client_options() -> Result<ClientOptions, AppError> {
+    let tls = krypton_tls::client_config().map_err(|e| AppError::Invalid(e.to_string()))?;
+    Ok(ClientOptions::new(tls))
+}
+
+fn source_for(actor: &Actor) -> Source {
+    match actor {
+        Actor::Mcp(_) => Source::Mcp,
+        _ => Source::Repeater,
+    }
+}
+
+impl Krypton {
+    pub fn mcp_send_policy(&self) -> Result<McpSendPolicy, AppError> {
+        match self.store().setting(MCP_SEND_SETTING)? {
+            None => Ok(McpSendPolicy::Off),
+            Some(value) => value.parse().map_err(AppError::Invalid),
+        }
+    }
+
+    /// Changes whether MCP clients may send traffic. Refused when the
+    /// caller is itself an MCP client: only a person can widen what an AI
+    /// client is allowed to do.
+    pub fn set_mcp_send_policy(
+        &self,
+        actor: &Actor,
+        policy: McpSendPolicy,
+    ) -> Result<(), AppError> {
+        if matches!(actor, Actor::Mcp(_)) {
+            self.audit(
+                AuditEvent::now(actor, "settings.mcp_send", AuditOutcome::Denied)
+                    .with_detail(format!("attempted to set {policy}")),
+            )?;
+            return Err(AppError::NotPermitted(
+                "MCP clients cannot change what MCP clients are allowed to do".into(),
+            ));
+        }
+        self.store()
+            .set_setting(MCP_SEND_SETTING, &policy.to_string())?;
+        self.audit(
+            AuditEvent::now(actor, "settings.mcp_send", AuditOutcome::Allowed)
+                .with_detail(policy.to_string()),
+        )
+    }
+
+    /// Sends one request after checking scope (and, for MCP clients, the
+    /// project's MCP send policy). Records the exchange and returns it,
+    /// including when the send itself failed on the network.
+    pub async fn send_request(
+        &self,
+        actor: &Actor,
+        request: SendRequest,
+        options: &ClientOptions,
+    ) -> Result<ExchangeRecord, AppError> {
+        let source = source_for(actor);
+        let prepared = client::prepare(&request.target, &request.request, options.tls.clone())
+            .map_err(|e| AppError::Invalid(e.to_string()))?;
+        let url = prepared.url().to_string();
+        let action = format!("{}.send", source.as_str());
+
+        if source == Source::Mcp && self.mcp_send_policy()? == McpSendPolicy::Off {
+            let reason = "sending requests through MCP is turned off for this project; \
+                          a person can allow it with `krypton settings mcp-send in-scope`";
+            self.audit(
+                AuditEvent::now(actor, action, AuditOutcome::Denied)
+                    .with_target(url)
+                    .with_detail(reason),
+            )?;
+            return Err(AppError::NotPermitted(reason.into()));
+        }
+
+        let decision = self.scope()?.evaluate_url(&url)?;
+        if !decision.is_in_scope() {
+            self.audit(
+                AuditEvent::now(actor, action, AuditOutcome::Denied)
+                    .with_target(url)
+                    .with_detail(decision.explanation.clone()),
+            )?;
+            return Err(AppError::OutOfScope(decision));
+        }
+
+        let sent = prepared.send(options).await;
+
+        let store = self.store();
+        let request_blob = store.put_blob(&sent.request.bytes)?;
+        let response_blob = sent
+            .response
+            .as_ref()
+            .map(|r| store.put_blob(&r.bytes))
+            .transpose()?;
+        let record = ExchangeRecord {
+            id: ExchangeId::new(),
+            source,
+            method: prepared.method().to_string(),
+            url: url.clone(),
+            host: prepared.host().to_string(),
+            port: prepared.port(),
+            protocol: prepared.protocol().to_string(),
+            request_blob,
+            request_size: sent.request.total_len,
+            request_truncated: sent.request.truncated,
+            response_blob,
+            response_size: sent.response.as_ref().map(|r| r.total_len),
+            response_truncated: sent.response.as_ref().is_some_and(|r| r.truncated),
+            status_code: sent.status,
+            started_at: sent.started_at,
+            duration_ms: Some(u64::try_from(sent.duration.as_millis()).unwrap_or(u64::MAX)),
+            in_scope: true,
+            error: sent.error.clone(),
+            parent: request.parent,
+        };
+        store.insert_exchange(&record)?;
+
+        let outcome = match (&sent.error, sent.status) {
+            (Some(error), _) => format!("sent, failed: {error}"),
+            (None, Some(status)) => format!("sent, status {status}"),
+            (None, None) => "sent".to_string(),
+        };
+        self.audit(
+            AuditEvent::now(actor, action, AuditOutcome::Allowed)
+                .with_target(url)
+                .with_detail(format!(
+                    "{outcome}; exchange {}; scope policy version {}",
+                    record.id, decision.policy_version
+                )),
+        )?;
+        Ok(record)
+    }
+
+    /// Sends a stored request again, unchanged, to the same origin. The
+    /// stored bytes are used as they are, credentials included; that is the
+    /// point of a replay.
+    pub async fn replay(
+        &self,
+        actor: &Actor,
+        id: ExchangeId,
+        options: &ClientOptions,
+    ) -> Result<ExchangeRecord, AppError> {
+        let record = self.exchange(id)?;
+        if record.method.eq_ignore_ascii_case("CONNECT") {
+            return Err(AppError::Invalid(
+                "a CONNECT tunnel cannot be replayed; replay the requests inside it".into(),
+            ));
+        }
+        if record.request_truncated {
+            return Err(AppError::Invalid(format!(
+                "only part of exchange {id}'s request was stored, so it cannot be replayed"
+            )));
+        }
+        let url = Url::parse(&record.url).map_err(|e| {
+            AppError::Invalid(format!("stored URL `{}` is invalid: {e}", record.url))
+        })?;
+        let target = format!("{}://{}:{}", url.scheme(), record.host, record.port);
+        let request = self.store().blob(record.request_blob)?;
+        self.send_request(
+            actor,
+            SendRequest {
+                target,
+                request,
+                parent: Some(id),
+            },
+            options,
+        )
+        .await
+    }
+}

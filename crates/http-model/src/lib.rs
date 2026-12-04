@@ -8,6 +8,7 @@
 
 mod framing;
 mod head;
+mod line_endings;
 mod redact;
 
 pub use framing::{ChunkError, Framing, FramingError, parse_chunk_size};
@@ -15,4 +16,5 @@ pub use head::{
     HeadError, Header, MAX_HEADERS, RequestHead, ResponseHead, Version, find_head_end,
     parse_request_head, parse_response_head,
 };
+pub use line_endings::crlf_head;
 pub use redact::{REDACTED, redact_headers};

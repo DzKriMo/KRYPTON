@@ -64,6 +64,7 @@ pub struct Prepared {
     origin: Origin,
     url: String,
     method: String,
+    protocol: &'static str,
     bytes: Vec<u8>,
 }
 
@@ -148,6 +149,7 @@ pub fn prepare(
         },
         url,
         method: head.method,
+        protocol: head.version.as_str(),
         bytes,
     })
 }
@@ -168,6 +170,11 @@ impl Prepared {
 
     pub fn method(&self) -> &str {
         &self.method
+    }
+
+    /// HTTP version token from the request line, for example `HTTP/1.1`.
+    pub fn protocol(&self) -> &str {
+        self.protocol
     }
 
     /// The bytes that will be written to the server.

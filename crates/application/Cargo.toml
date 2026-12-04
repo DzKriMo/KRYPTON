@@ -13,14 +13,17 @@ krypton-http-model.workspace = true
 krypton-proxy.workspace = true
 krypton-scope.workspace = true
 krypton-storage.workspace = true
+krypton-tls.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tracing.workspace = true
+url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

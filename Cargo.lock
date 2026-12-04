@@ -709,11 +709,14 @@ dependencies = [
  "krypton-proxy",
  "krypton-scope",
  "krypton-storage",
+ "krypton-tls",
  "serde",
  "tempfile",
  "thiserror",
  "time",
+ "tokio",
  "tracing",
+ "url",
  "uuid",
 ]
 
