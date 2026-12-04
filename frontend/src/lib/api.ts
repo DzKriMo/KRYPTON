@@ -1,0 +1,155 @@
+// Typed wrappers over the desktop app's Tauri commands. The Rust side owns
+// all behaviour; this file only describes the shapes that cross the bridge.
+
+import { invoke } from "@tauri-apps/api/core";
+
+export interface ProjectInfo {
+  id: string;
+  name: string;
+  schema_version: number;
+  created_at: string;
+}
+
+export interface Overview {
+  project: ProjectInfo;
+  path: string;
+  scope_version: number;
+  scope_rules: number;
+  exchanges: number;
+  in_scope_exchanges: number;
+}
+
+export interface ExchangeSummary {
+  id: string;
+  source: string;
+  method: string;
+  url: string;
+  host: string;
+  port: number;
+  status: number | null;
+  inScope: boolean;
+  startedAt: string;
+  durationMs: number | null;
+  requestSize: number;
+  responseSize: number | null;
+  error: string | null;
+  parent: string | null;
+}
+
+export interface Message {
+  text: string;
+  binary: boolean;
+  size: number;
+  storedTruncated: boolean;
+  displayTruncated: boolean;
+  redactedHeaders: number;
+}
+
+export interface ExchangeDetail {
+  summary: ExchangeSummary;
+  request: Message | null;
+  response: Message | null;
+}
+
+export interface TrafficFilter {
+  host?: string;
+  method?: string;
+  status?: number;
+  search?: string;
+  inScopeOnly?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface RuleView {
+  id: string;
+  action: string;
+  text: string;
+}
+
+export interface ScopeView {
+  version: number;
+  rules: RuleView[];
+}
+
+export interface RuleInput {
+  action: "include" | "exclude";
+  kind: "host" | "domain" | "ip";
+  value: string;
+  scheme?: string;
+  port?: number;
+  path?: string;
+}
+
+export interface Decision {
+  verdict: "in_scope" | "excluded" | "not_included";
+  target: string;
+  policy_version: number;
+  matched_rule: string | null;
+  explanation: string;
+}
+
+export interface ProxyStatus {
+  running: boolean;
+  address: string | null;
+  interceptFingerprint: string | null;
+  caPath: string | null;
+  caFingerprint: string | null;
+}
+
+export interface AuditEntry {
+  at: string;
+  actor: string;
+  action: string;
+  outcome: string;
+  target: string | null;
+  detail: string | null;
+}
+
+export type McpSendPolicy = "off" | "in_scope";
+
+export const api = {
+  openProject: (path: string) => invoke<Overview>("open_project", { path }),
+  createProject: (path: string, name: string) =>
+    invoke<Overview>("create_project", { path, name }),
+  closeProject: () => invoke<void>("close_project"),
+  overview: () => invoke<Overview>("overview"),
+
+  listTraffic: (filter: TrafficFilter) =>
+    invoke<ExchangeSummary[]>("list_traffic", { filter }),
+  getExchange: (id: string, reveal = false) =>
+    invoke<ExchangeDetail>("get_exchange", { id, reveal }),
+
+  getScope: () => invoke<ScopeView>("get_scope"),
+  addScopeRule: (rule: RuleInput) => invoke<number>("add_scope_rule", { rule }),
+  removeScopeRule: (id: string) => invoke<number>("remove_scope_rule", { id }),
+  checkUrl: (url: string, redirectFrom?: string) =>
+    invoke<Decision>("check_url", { url, redirectFrom: redirectFrom || null }),
+
+  sendRequest: (target: string, request: string, parent: string | null, raw: boolean) =>
+    invoke<ExchangeDetail>("send_request", { target, request, parent, raw }),
+  replay: (id: string) => invoke<ExchangeDetail>("replay", { id }),
+
+  auditLog: (limit: number) => invoke<AuditEntry[]>("audit_log", { limit }),
+
+  proxyStatus: () => invoke<ProxyStatus>("proxy_status"),
+  startProxy: (listen: string, interceptHttps: boolean, interceptOutOfScope: boolean) =>
+    invoke<ProxyStatus>("start_proxy", { listen, interceptHttps, interceptOutOfScope }),
+  stopProxy: () => invoke<ProxyStatus>("stop_proxy"),
+  createCa: () => invoke<string>("create_ca"),
+
+  mcpSendPolicy: () => invoke<McpSendPolicy>("mcp_send_policy"),
+  setMcpSendPolicy: (policy: McpSendPolicy) =>
+    invoke<McpSendPolicy>("set_mcp_send_policy", { policy }),
+};
+
+/** Turns whatever a command rejected with into text for the user. */
+export function errorText(e: unknown): string {
+  return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+}
+
+/** The `scheme://host:port` part of an exchange's URL, for Repeater. */
+export function targetOf(summary: ExchangeSummary): string {
+  const scheme = summary.url.toLowerCase().startsWith("https://") ? "https" : "http";
+  return `${scheme}://${summary.host}:${summary.port}`;
+}

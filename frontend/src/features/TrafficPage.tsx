@@ -1,0 +1,197 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  api,
+  errorText,
+  targetOf,
+  type ExchangeDetail,
+  type ExchangeSummary,
+  type TrafficFilter,
+} from "../lib/api";
+import { MessageView } from "./MessageView";
+import type { RepeaterSeed } from "./RepeaterPage";
+
+const PAGE_SIZE = 200;
+
+export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: RepeaterSeed) => void }) {
+  const [filter, setFilter] = useState<TrafficFilter>({});
+  const [rows, setRows] = useState<ExchangeSummary[]>([]);
+  const [live, setLive] = useState(true);
+  const [selected, setSelected] = useState<ExchangeDetail | null>(null);
+  const [revealed, setRevealed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api.listTraffic({ ...filter, limit: PAGE_SIZE }).then(
+      (r) => {
+        setRows(r);
+        setError(null);
+      },
+      (e) => setError(errorText(e)),
+    );
+  }, [filter]);
+
+  useEffect(() => {
+    load();
+    if (!live) return;
+    const timer = window.setInterval(load, 2000);
+    return () => window.clearInterval(timer);
+  }, [load, live]);
+
+  const select = async (id: string, reveal = false) => {
+    try {
+      setSelected(await api.getExchange(id, reveal));
+      setRevealed(reveal);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const replay = async () => {
+    if (!selected) return;
+    try {
+      const result = await api.replay(selected.summary.id);
+      setSelected(result);
+      setRevealed(false);
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const editInRepeater = async () => {
+    if (!selected) return;
+    try {
+      // The editor needs the real request, credentials included. Loading it
+      // unredacted is recorded in the audit log.
+      const full = await api.getExchange(selected.summary.id, true);
+      onSendToRepeater({
+        target: targetOf(full.summary),
+        request: full.request?.text ?? "",
+        parent: full.summary.id,
+      });
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const set = (patch: Partial<TrafficFilter>) => setFilter((f) => ({ ...f, ...patch }));
+
+  return (
+    <section className="split">
+      <div className="pane">
+        <div className="toolbar">
+          <input
+            placeholder="URL contains"
+            value={filter.search ?? ""}
+            onChange={(e) => set({ search: e.target.value })}
+          />
+          <input
+            placeholder="Host"
+            value={filter.host ?? ""}
+            onChange={(e) => set({ host: e.target.value })}
+            className="narrow"
+          />
+          <input
+            placeholder="Method"
+            value={filter.method ?? ""}
+            onChange={(e) => set({ method: e.target.value })}
+            className="narrower"
+          />
+          <input
+            placeholder="Status"
+            value={filter.status ?? ""}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              set({ status: e.target.value && Number.isInteger(n) ? n : undefined });
+            }}
+            className="narrower"
+          />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={filter.inScopeOnly ?? false}
+              onChange={(e) => set({ inScopeOnly: e.target.checked })}
+            />
+            In scope
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
+            Live
+          </label>
+        </div>
+        {error && <div className="banner error">{error}</div>}
+        <div className="table-wrap">
+          <table className="traffic">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Source</th>
+                <th>Method</th>
+                <th>Status</th>
+                <th>Scope</th>
+                <th>URL</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr
+                  key={r.id}
+                  className={selected?.summary.id === r.id ? "selected" : undefined}
+                  onClick={() => void select(r.id)}
+                >
+                  <td className="mono">{r.startedAt.slice(11, 19)}</td>
+                  <td>{r.source}</td>
+                  <td className="mono">{r.method}</td>
+                  <td className="mono">{r.status ?? (r.error ? "err" : "")}</td>
+                  <td>{r.inScope ? "in" : <span className="muted">out</span>}</td>
+                  <td className="mono url" title={r.error ?? r.url}>
+                    {r.url}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {rows.length === 0 && <p className="muted pad">No matching traffic.</p>}
+        </div>
+      </div>
+
+      <div className="pane detail">
+        {selected ? (
+          <>
+            <div className="toolbar">
+              <span className="mono ellipsis" title={selected.summary.url}>
+                {selected.summary.method} {selected.summary.url}
+              </span>
+              <span className="grow" />
+              <button onClick={replay} title="Send the stored request again, unchanged">
+                Replay
+              </button>
+              <button onClick={editInRepeater} title="Loads the request with credentials; audited">
+                Edit in Repeater
+              </button>
+              {!revealed && (
+                <button
+                  className="subtle"
+                  onClick={() => void select(selected.summary.id, true)}
+                  title="Show redacted headers; audited"
+                >
+                  Reveal
+                </button>
+              )}
+            </div>
+            {selected.summary.error && (
+              <div className="banner error">{selected.summary.error}</div>
+            )}
+            {selected.summary.parent && (
+              <p className="muted small pad">Derived from {selected.summary.parent}</p>
+            )}
+            <MessageView title="Request" message={selected.request} />
+            <MessageView title="Response" message={selected.response} />
+          </>
+        ) : (
+          <p className="muted pad">Select an exchange to see it.</p>
+        )}
+      </div>
+    </section>
+  );
+}

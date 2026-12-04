@@ -1,0 +1,50 @@
+//! KRYPTON desktop app. The window is a React front end; everything it does
+//! goes through the commands in `commands.rs`, which call the same
+//! application services as the CLI and the MCP server.
+
+// Release builds on Windows should not open a console window next to the
+// app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod commands;
+mod state;
+mod views;
+
+use tracing_subscriber::EnvFilter;
+
+fn main() {
+    let filter = EnvFilter::try_from_env("KRYPTON_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(filter)
+        .init();
+
+    let result = tauri::Builder::default()
+        .manage(state::AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::open_project,
+            commands::create_project,
+            commands::close_project,
+            commands::overview,
+            commands::list_traffic,
+            commands::get_exchange,
+            commands::get_scope,
+            commands::add_scope_rule,
+            commands::remove_scope_rule,
+            commands::check_url,
+            commands::send_request,
+            commands::replay,
+            commands::audit_log,
+            commands::proxy_status,
+            commands::start_proxy,
+            commands::stop_proxy,
+            commands::create_ca,
+            commands::mcp_send_policy,
+            commands::set_mcp_send_policy,
+        ])
+        .run(tauri::generate_context!());
+    if let Err(e) = result {
+        eprintln!("KRYPTON could not start: {e}");
+        std::process::exit(1);
+    }
+}

@@ -1,0 +1,101 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, errorText, type Overview } from "./lib/api";
+import { ProjectPicker } from "./features/ProjectPicker";
+import { Dashboard } from "./features/Dashboard";
+import { ProxyPage } from "./features/ProxyPage";
+import { TrafficPage } from "./features/TrafficPage";
+import { ScopePage } from "./features/ScopePage";
+import { RepeaterPage, type RepeaterSeed } from "./features/RepeaterPage";
+import { AuditPage } from "./features/AuditPage";
+
+type Page = "dashboard" | "proxy" | "traffic" | "scope" | "repeater" | "audit";
+
+const PAGES: { id: Page; label: string }[] = [
+  { id: "dashboard", label: "Dashboard" },
+  { id: "proxy", label: "Proxy" },
+  { id: "traffic", label: "Traffic" },
+  { id: "scope", label: "Scope" },
+  { id: "repeater", label: "Repeater" },
+  { id: "audit", label: "Audit log" },
+];
+
+export function App() {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [page, setPage] = useState<Page>("dashboard");
+  const [seed, setSeed] = useState<RepeaterSeed | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Ctrl+1 to Ctrl+6 switch pages.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey) return;
+      const index = Number(e.key) - 1;
+      if (index >= 0 && index < PAGES.length) {
+        e.preventDefault();
+        setPage(PAGES[index].id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const sendToRepeater = useCallback((next: RepeaterSeed) => {
+    setSeed(next);
+    setPage("repeater");
+  }, []);
+
+  const close = async () => {
+    try {
+      await api.closeProject();
+      setOverview(null);
+      setPage("dashboard");
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  if (!overview) {
+    return <ProjectPicker onOpened={setOverview} />;
+  }
+
+  return (
+    <div className="shell">
+      <nav className="sidebar" aria-label="Main">
+        <div className="brand">KRYPTON</div>
+        <div className="project-name" title={overview.path}>
+          {overview.project.name}
+        </div>
+        {PAGES.map((p, i) => (
+          <button
+            key={p.id}
+            className={p.id === page ? "nav-item active" : "nav-item"}
+            onClick={() => setPage(p.id)}
+            title={`Ctrl+${i + 1}`}
+          >
+            {p.label}
+          </button>
+        ))}
+        <div className="spacer" />
+        <button className="nav-item subtle" onClick={close}>
+          Close project
+        </button>
+      </nav>
+      <main className="content">
+        {error && (
+          <div className="banner error" role="alert">
+            {error}
+            <button className="link" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {page === "dashboard" && <Dashboard overview={overview} onRefresh={setOverview} />}
+        {page === "proxy" && <ProxyPage />}
+        {page === "traffic" && <TrafficPage onSendToRepeater={sendToRepeater} />}
+        {page === "scope" && <ScopePage />}
+        {page === "repeater" && <RepeaterPage seed={seed} />}
+        {page === "audit" && <AuditPage />}
+      </main>
+    </div>
+  );
+}

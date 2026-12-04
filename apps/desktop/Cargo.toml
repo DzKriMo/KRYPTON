@@ -1,0 +1,39 @@
+[package]
+name = "krypton-desktop"
+description = "KRYPTON desktop app"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/DzKriMo/KRYPTON"
+publish = false
+
+# Tauri needs a webview and, on Linux, WebKitGTK. Keeping the desktop app in
+# its own workspace means the engine builds and tests without them.
+[workspace]
+
+[features]
+# Embed the built front end (frontend/dist) instead of loading the Vite dev
+# server. Release builds turn this on.
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+krypton-application = { path = "../../crates/application" }
+krypton-domain = { path = "../../crates/domain" }
+krypton-http-model = { path = "../../crates/http-model" }
+krypton-proxy = { path = "../../crates/proxy" }
+krypton-scope = { path = "../../crates/scope" }
+krypton-tls = { path = "../../crates/tls" }
+serde = { version = "1.0", features = ["derive"] }
+tauri = { version = "2", features = [] }
+time = { version = "0.3", features = ["formatting"] }
+tokio = { version = "1.54", features = ["sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = "1.29"
+
+[lints.rust]
+unsafe_code = "forbid"

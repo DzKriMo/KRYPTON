@@ -1,0 +1,418 @@
+//! Tauri commands. Each one is a thin wrapper over the application layer:
+//! no scope, redaction or audit logic lives here. Errors are returned as
+//! text for the window to show.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::str::FromStr;
+use std::sync::Arc;
+
+use krypton_application::{
+    InterceptMode, Krypton, McpSendPolicy, MessagePart, Overview, Redaction, SendRequest,
+    default_client_options,
+};
+use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery};
+use krypton_http_model::crlf_head;
+use krypton_proxy::{Interceptor, Proxy, ProxyConfig};
+use krypton_scope::{Decision, HostMatcher, PathPrefix, RuleAction, Scheme, ScopeRule};
+use krypton_tls::{CA_CERT_FILE, CertificateAuthority, default_ca_dir};
+use tauri::State;
+use time::format_description::well_known::Rfc3339;
+use tokio::sync::oneshot;
+
+use crate::state::{AppState, RunningProxy};
+use crate::views::{
+    AuditEntry, ExchangeDetail, ExchangeSummary, Message, ProxyStatus, RuleInput, RuleView,
+    ScopeView, TrafficFilter,
+};
+
+type Result<T> = std::result::Result<T, String>;
+
+const ACTOR: Actor = Actor::Desktop;
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+fn parse_id(id: &str) -> Result<ExchangeId> {
+    ExchangeId::from_str(id).map_err(|_| format!("`{id}` is not a valid exchange id"))
+}
+
+fn ca_dir() -> Result<PathBuf> {
+    default_ca_dir().ok_or_else(|| "Could not find a local data directory for the CA.".into())
+}
+
+// Projects -----------------------------------------------------------------
+
+#[tauri::command]
+pub async fn open_project(path: String, state: State<'_, AppState>) -> Result<Overview> {
+    let app = Krypton::open(&PathBuf::from(path.trim())).map_err(text)?;
+    let overview = app.overview().map_err(text)?;
+    stop_running_proxy(&state).await;
+    state.set_project(Some(app));
+    Ok(overview)
+}
+
+#[tauri::command]
+pub async fn create_project(
+    path: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<Overview> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Give the project a name.".into());
+    }
+    let app = Krypton::init(&PathBuf::from(path.trim()), name, &ACTOR).map_err(text)?;
+    let overview = app.overview().map_err(text)?;
+    stop_running_proxy(&state).await;
+    state.set_project(Some(app));
+    Ok(overview)
+}
+
+#[tauri::command]
+pub async fn close_project(state: State<'_, AppState>) -> Result<()> {
+    stop_running_proxy(&state).await;
+    state.set_project(None);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn overview(state: State<'_, AppState>) -> Result<Overview> {
+    state.app()?.overview().map_err(text)
+}
+
+// Traffic ------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn list_traffic(
+    filter: TrafficFilter,
+    state: State<'_, AppState>,
+) -> Result<Vec<ExchangeSummary>> {
+    let blank = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
+    let records = state
+        .app()?
+        .search_traffic(&TrafficQuery {
+            host: blank(filter.host),
+            method: blank(filter.method),
+            status: filter.status,
+            url_contains: blank(filter.search),
+            in_scope_only: filter.in_scope_only,
+            limit: filter.limit,
+            offset: filter.offset,
+        })
+        .map_err(text)?;
+    Ok(records.iter().map(ExchangeSummary::from).collect())
+}
+
+fn detail(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<ExchangeDetail> {
+    let record = app.exchange(id).map_err(text)?;
+    let redaction = if reveal {
+        Redaction::Reveal
+    } else {
+        Redaction::Redact
+    };
+    let load = |part| -> Result<Option<Message>> {
+        Ok(app
+            .message(&ACTOR, id, part, redaction)
+            .map_err(text)?
+            .map(Message::from))
+    };
+    Ok(ExchangeDetail {
+        summary: ExchangeSummary::from(&record),
+        request: load(MessagePart::Request)?,
+        response: load(MessagePart::Response)?,
+    })
+}
+
+#[tauri::command]
+pub async fn get_exchange(
+    id: String,
+    reveal: bool,
+    state: State<'_, AppState>,
+) -> Result<ExchangeDetail> {
+    detail(&state.app()?, parse_id(&id)?, reveal)
+}
+
+// Scope --------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn get_scope(state: State<'_, AppState>) -> Result<ScopeView> {
+    let policy = state.app()?.scope().map_err(text)?;
+    Ok(ScopeView {
+        version: policy.version(),
+        rules: policy.rules().iter().map(RuleView::from).collect(),
+    })
+}
+
+fn build_rule(input: RuleInput) -> Result<ScopeRule> {
+    let action = match input.action.as_str() {
+        "include" => RuleAction::Include,
+        "exclude" => RuleAction::Exclude,
+        other => return Err(format!("Unknown rule action `{other}`.")),
+    };
+    let value = input.value.trim();
+    let host = match input.kind.as_str() {
+        "host" => HostMatcher::exact(value),
+        "domain" => HostMatcher::domain(value),
+        "ip" => HostMatcher::network(value),
+        other => return Err(format!("Unknown rule kind `{other}`.")),
+    }
+    .map_err(text)?;
+    let mut rule = ScopeRule::new(action, host);
+    if let Some(scheme) = input.scheme.filter(|s| !s.is_empty()) {
+        rule = rule.with_scheme(Scheme::from_str(&scheme).map_err(text)?);
+    }
+    if let Some(port) = input.port {
+        rule = rule.with_port(port).map_err(text)?;
+    }
+    if let Some(path) = input.path.filter(|p| !p.trim().is_empty()) {
+        rule = rule.with_path(PathPrefix::parse(path.trim()).map_err(text)?);
+    }
+    Ok(rule)
+}
+
+#[tauri::command]
+pub async fn add_scope_rule(rule: RuleInput, state: State<'_, AppState>) -> Result<u64> {
+    state
+        .app()?
+        .add_scope_rule(&ACTOR, build_rule(rule)?)
+        .map_err(text)
+}
+
+#[tauri::command]
+pub async fn remove_scope_rule(id: String, state: State<'_, AppState>) -> Result<u64> {
+    let id = uuid::Uuid::from_str(&id).map_err(|_| format!("`{id}` is not a rule id"))?;
+    state.app()?.remove_scope_rule(&ACTOR, id).map_err(text)
+}
+
+#[tauri::command]
+pub async fn check_url(
+    url: String,
+    redirect_from: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Decision> {
+    let app = state.app()?;
+    match redirect_from.filter(|f| !f.trim().is_empty()) {
+        Some(from) => app.check_redirect(&from, &url),
+        None => app.check_target(&url),
+    }
+    .map_err(text)
+}
+
+// Repeater -----------------------------------------------------------------
+
+#[tauri::command]
+pub async fn send_request(
+    target: String,
+    request: String,
+    parent: Option<String>,
+    raw: bool,
+    state: State<'_, AppState>,
+) -> Result<ExchangeDetail> {
+    let app = state.app()?;
+    let bytes = if raw {
+        request.into_bytes()
+    } else {
+        crlf_head(request.as_bytes())
+    };
+    let parent = parent
+        .filter(|p| !p.is_empty())
+        .map(|p| parse_id(&p))
+        .transpose()?;
+    let options = default_client_options().map_err(text)?;
+    let record = app
+        .send_request(
+            &ACTOR,
+            SendRequest {
+                target,
+                request: bytes,
+                parent,
+            },
+            &options,
+        )
+        .await
+        .map_err(text)?;
+    detail(&app, record.id, false)
+}
+
+#[tauri::command]
+pub async fn replay(id: String, state: State<'_, AppState>) -> Result<ExchangeDetail> {
+    let app = state.app()?;
+    let options = default_client_options().map_err(text)?;
+    let record = app
+        .replay(&ACTOR, parse_id(&id)?, &options)
+        .await
+        .map_err(text)?;
+    detail(&app, record.id, false)
+}
+
+// Audit --------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn audit_log(limit: u32, state: State<'_, AppState>) -> Result<Vec<AuditEntry>> {
+    let events = state.app()?.audit_log(limit, 0).map_err(text)?;
+    Ok(events
+        .into_iter()
+        .map(|e| AuditEntry {
+            at: e.at.format(&Rfc3339).unwrap_or_default(),
+            actor: e.actor,
+            action: e.action,
+            outcome: e.outcome.as_str().to_string(),
+            target: e.target,
+            detail: e.detail,
+        })
+        .collect())
+}
+
+// Proxy and CA -------------------------------------------------------------
+
+fn current_ca() -> (Option<String>, Option<String>) {
+    let Ok(dir) = ca_dir() else {
+        return (None, None);
+    };
+    match CertificateAuthority::load(&dir) {
+        Ok(ca) => (
+            Some(dir.join(CA_CERT_FILE).display().to_string()),
+            Some(ca.fingerprint()),
+        ),
+        Err(_) => (None, None),
+    }
+}
+
+#[tauri::command]
+pub async fn proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus> {
+    let proxy = state.proxy.lock().await;
+    let (ca_path, ca_fingerprint) = current_ca();
+    Ok(ProxyStatus {
+        running: proxy.is_some(),
+        address: proxy.as_ref().map(|p| p.address.to_string()),
+        intercept_fingerprint: proxy.as_ref().and_then(|p| p.intercept.clone()),
+        ca_path,
+        ca_fingerprint,
+    })
+}
+
+#[tauri::command]
+pub async fn create_ca() -> Result<String> {
+    let dir = ca_dir()?;
+    let ca = CertificateAuthority::generate().map_err(text)?;
+    ca.save(&dir, false).map_err(text)?;
+    Ok(ca.fingerprint())
+}
+
+#[tauri::command]
+pub async fn start_proxy(
+    listen: String,
+    intercept_https: bool,
+    intercept_out_of_scope: bool,
+    state: State<'_, AppState>,
+) -> Result<ProxyStatus> {
+    let app = state.app()?;
+    let address: SocketAddr = listen
+        .trim()
+        .parse()
+        .map_err(|_| format!("`{listen}` is not an address like 127.0.0.1:8080."))?;
+    if !address.ip().is_loopback() {
+        // Listening beyond this machine is a deliberate CLI-only choice.
+        return Err(
+            "The desktop app only listens on loopback addresses. Use the CLI with \
+             --allow-remote to listen on other addresses."
+                .into(),
+        );
+    }
+    {
+        let mut running = state.proxy.lock().await;
+        if running.is_some() {
+            return Err("The proxy is already running.".into());
+        }
+
+        let config = ProxyConfig {
+            listen: address,
+            ..ProxyConfig::default()
+        };
+        let mut proxy = Proxy::bind(config, app.capture_sink())
+            .await
+            .map_err(|e| format!("Could not listen on {address}: {e}"))?;
+        let mut intercept = None;
+        if intercept_https {
+            let ca = CertificateAuthority::load(&ca_dir()?).map_err(text)?;
+            let fingerprint = ca.fingerprint();
+            let mode = if intercept_out_of_scope {
+                InterceptMode::All
+            } else {
+                InterceptMode::InScope
+            };
+            let interceptor = Arc::new(Interceptor::new(ca).map_err(text)?);
+            proxy = proxy.with_interception(interceptor, app.intercept_policy(mode));
+            intercept = Some(fingerprint);
+        }
+        let bound = proxy.local_addr().map_err(text)?;
+        let detail = match &intercept {
+            None => "HTTPS tunnelled without inspection".to_string(),
+            Some(fp) if intercept_out_of_scope => {
+                format!("HTTPS decrypted for all hosts with CA {fp}")
+            }
+            Some(fp) => format!("HTTPS decrypted for in-scope hosts with CA {fp}"),
+        };
+        app.audit(
+            AuditEvent::now(&ACTOR, "proxy.start", AuditOutcome::Allowed)
+                .with_target(bound.to_string())
+                .with_detail(detail),
+        )
+        .map_err(text)?;
+
+        let (stop, stopped) = oneshot::channel::<()>();
+        let task = tauri::async_runtime::spawn(proxy.run(async {
+            let _ = stopped.await;
+        }));
+        *running = Some(RunningProxy {
+            address: bound,
+            intercept,
+            stop,
+            task,
+        });
+    }
+    proxy_status(state).await
+}
+
+/// Stops the proxy if one is running and records it.
+async fn stop_running_proxy(state: &AppState) {
+    let Some(running) = state.proxy.lock().await.take() else {
+        return;
+    };
+    let _ = running.stop.send(());
+    if let Err(e) = running.task.await {
+        tracing::warn!("proxy task ended badly: {e}");
+    }
+    if let Ok(app) = state.app() {
+        let _ = app.audit(
+            AuditEvent::now(&ACTOR, "proxy.stop", AuditOutcome::Allowed)
+                .with_target(running.address.to_string()),
+        );
+    }
+}
+
+#[tauri::command]
+pub async fn stop_proxy(state: State<'_, AppState>) -> Result<ProxyStatus> {
+    stop_running_proxy(&state).await;
+    proxy_status(state).await
+}
+
+// Settings -----------------------------------------------------------------
+
+#[tauri::command]
+pub async fn mcp_send_policy(state: State<'_, AppState>) -> Result<McpSendPolicy> {
+    state.app()?.mcp_send_policy().map_err(text)
+}
+
+#[tauri::command]
+pub async fn set_mcp_send_policy(
+    policy: String,
+    state: State<'_, AppState>,
+) -> Result<McpSendPolicy> {
+    let policy: McpSendPolicy = policy.parse()?;
+    let app = state.app()?;
+    app.set_mcp_send_policy(&ACTOR, policy).map_err(text)?;
+    Ok(policy)
+}
