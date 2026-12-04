@@ -1,0 +1,79 @@
+# Desktop app
+
+The desktop app is a window over the same engine the CLI and the MCP server
+use. Anything it does is scope-checked and audited the same way, with the
+actor recorded as `desktop`.
+
+## What it has
+
+| Page | What you can do |
+| ---- | --------------- |
+| Dashboard | Project counts; allow or stop MCP clients sending requests |
+| Proxy | Start and stop the proxy, turn on HTTPS decryption, create the CA |
+| Traffic | Live list of captured exchanges with filters; view request and response; replay; open in Repeater |
+| Scope | Add and remove rules; check why a URL is in or out of scope, including redirects |
+| Repeater | Edit a raw request and send it to an in-scope target |
+| Audit log | Everything that changed the project or touched the network |
+
+`Ctrl+1` to `Ctrl+6` switch pages. `Ctrl+Enter` sends in Repeater.
+
+Captured content is always shown as text. The app never renders a
+response as a web page, because that content comes from the application
+under test.
+
+Credential headers are redacted in the traffic view. **Reveal** and
+**Edit in Repeater** load the real values, and both are written to the
+audit log.
+
+The desktop app only listens on loopback addresses. To expose the proxy to
+other machines, use the CLI with `--allow-remote`.
+
+## Requirements
+
+- Rust 1.85 or newer and Node.js 20 or newer.
+- Windows: the WebView2 runtime (included with Windows 10 and 11).
+- macOS: nothing extra.
+- Linux: WebKitGTK 4.1 and friends, for example on Debian or Ubuntu:
+
+  ```sh
+  sudo apt-get install libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+    libayatana-appindicator3-dev librsvg2-dev
+  ```
+
+## Running from source
+
+Install the front end's dependencies once:
+
+```sh
+cd frontend
+npm ci
+```
+
+For development, run the Vite dev server and the app side by side:
+
+```sh
+# terminal 1
+cd frontend
+npm run dev
+
+# terminal 2
+cd apps/desktop
+cargo run
+```
+
+Debug builds load the window from the dev server, so front end changes show
+up on reload.
+
+## Release build
+
+```sh
+cd frontend
+npm run build
+cd ../apps/desktop
+cargo build --release --features custom-protocol
+```
+
+The `custom-protocol` feature embeds `frontend/dist` in the binary, so the
+result runs on its own. The binary is `apps/desktop/target/release/krypton-desktop`.
+
+Installers (MSI, DMG, AppImage) are not set up yet.

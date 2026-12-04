@@ -7,8 +7,9 @@ Protocol) all share.
 
 The project is at an early stage. What works today is the first vertical
 slice from the [specification](docs/specification-v0.1.md): a capture proxy,
-project storage, scope rules, a CLI and a read-only MCP server, plus HTTPS
-interception. There is no scanner yet. See [ROADMAP.md](ROADMAP.md).
+project storage, scope rules, HTTPS interception, a Repeater, a CLI, an MCP
+server and a first desktop app. There is no crawler or scanner yet. See
+[ROADMAP.md](ROADMAP.md).
 
 ## What works
 
@@ -79,6 +80,12 @@ krypton audit
 Commands look for the project in the current directory. Use `--project` or
 the `KRYPTON_PROJECT` environment variable to point somewhere else.
 
+## Desktop app
+
+A Tauri window over the same engine: proxy controls, live traffic, scope,
+Repeater and the audit log. See
+[docs/user-guide/desktop.md](docs/user-guide/desktop.md) for how to run it.
+
 ## Using it from Claude Code
 
 See [docs/mcp/claude-code.md](docs/mcp/claude-code.md). In short:
@@ -97,6 +104,8 @@ permission. You are responsible for how you use the tool.
 
 ```
 apps/cli              krypton command line tool
+apps/desktop          desktop app (Tauri), built on its own
+frontend              desktop app UI (React, TypeScript)
 crates/domain         shared types (no I/O)
 crates/scope          scope rules and evaluation
 crates/http-model     HTTP/1.x heads, framing, redaction
@@ -105,7 +114,9 @@ crates/proxy          capture proxy
 crates/tls            local CA and TLS settings for interception
 crates/application    services every client goes through
 crates/mcp-server     Model Context Protocol server
-docs/                 specification, architecture notes, decisions
+docs/                 specification, architecture notes, decisions, guides
+fuzz/                 cargo-fuzz targets (nightly)
+spikes/               kept experiments, such as the HTTP/2 relay
 ```
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains how these fit together.

@@ -33,7 +33,14 @@ of the [specification](docs/specification-v0.1.md).
       traffic
 - [ ] Job model with cancellation for long-running work (crawls, scans)
 
+## Desktop
+
+- [x] Tauri shell with proxy controls, live traffic, scope, Repeater and
+      audit log
+- [ ] Installers for Windows, macOS and Linux
+- [ ] Inspector views (headers, cookies, JSON, JWT) next to raw text
+
 ## Later
 
-Desktop app (Tauri), crawler, Intruder, passive and active scanner,
-findings and reports, WASM plugins. See the specification.
+Crawler, Intruder, passive and active scanner, findings and reports, WASM
+plugins. See the specification.

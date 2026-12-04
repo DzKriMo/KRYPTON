@@ -7,7 +7,7 @@ are recorded in [docs/decisions](docs/decisions).
 ## One engine, several clients
 
 ```
-   krypton CLI        MCP client (stdio)       desktop app (later)
+   krypton CLI        MCP client (stdio)       desktop app (Tauri)
         |                    |                         |
         +--------------------+-------------------------+
                              |

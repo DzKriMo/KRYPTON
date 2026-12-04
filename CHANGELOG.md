@@ -7,6 +7,9 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Desktop app (Tauri 2, React): proxy controls, live traffic with replay,
+  scope editing and checks, Repeater and the audit log, all through the
+  same application services as the CLI.
 - Repeater: `krypton send` sends a raw request to an in-scope target and
   `krypton replay` resends a captured one. Exchanges record the exchange
   they were derived from.
