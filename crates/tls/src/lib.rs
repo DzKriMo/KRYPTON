@@ -1,0 +1,10 @@
+//! The local certificate authority and the TLS settings used to intercept
+//! HTTPS. The rules this crate follows are in
+//! `docs/architecture/tls-trust-model.md`.
+
+mod ca;
+mod interceptor;
+
+pub use ca::{CA_CERT_FILE, CA_KEY_FILE, CaError, CertificateAuthority};
+pub use interceptor::Interceptor;
+pub use rustls;

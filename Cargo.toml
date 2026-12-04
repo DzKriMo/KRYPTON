@@ -18,24 +18,31 @@ krypton-storage = { path = "crates/storage" }
 krypton-proxy = { path = "crates/proxy" }
 krypton-application = { path = "crates/application" }
 krypton-mcp-server = { path = "crates/mcp-server" }
+krypton-tls = { path = "crates/tls" }
 
 anyhow = "1.0"
+aws-lc-rs = "1"
 base64 = "0.23"
 clap = { version = "4.6", features = ["derive", "env"] }
+dirs = "7"
 httparse = "1.10"
 ipnet = { version = "2.12", features = ["serde"] }
 percent-encoding = "2.3"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tempfile = "3.27"
 thiserror = "2.0"
 time = { version = "0.3", features = ["formatting", "macros", "parsing", "serde"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "net", "io-util", "macros", "time", "sync", "signal"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = { version = "2.5", features = ["serde"] }
 uuid = { version = "1.29", features = ["v4", "serde"] }
+webpki-roots = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
