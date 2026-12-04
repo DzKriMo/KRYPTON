@@ -83,10 +83,47 @@ impl From<MessageView> for Message {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExchangeDetail {
     pub summary: ExchangeSummary,
     pub request: Option<Message>,
+    /// The client's request before a person edited it, if it was edited.
+    pub original_request: Option<Message>,
     pub response: Option<Message>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldView {
+    pub id: u64,
+    pub method: String,
+    pub url: String,
+    pub text: String,
+    /// True if the request is not valid UTF-8. Such requests can only be
+    /// forwarded unchanged or dropped, since editing the text would alter
+    /// bytes the user never touched.
+    pub binary: bool,
+    pub held_at: String,
+}
+
+impl From<&krypton_application::HeldRequest> for HeldView {
+    fn from(held: &krypton_application::HeldRequest) -> Self {
+        Self {
+            id: held.id,
+            method: held.method.clone(),
+            url: held.url.clone(),
+            text: String::from_utf8_lossy(&held.bytes).into_owned(),
+            binary: std::str::from_utf8(&held.bytes).is_err(),
+            held_at: held.held_at.format(&Rfc3339).unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct InterceptView {
+    pub enabled: bool,
+    pub rules: krypton_application::HoldRules,
+    pub held: Vec<HeldView>,
 }
 
 #[derive(Deserialize, Default)]

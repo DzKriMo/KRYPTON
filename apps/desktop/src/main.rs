@@ -39,6 +39,11 @@ fn main() {
             commands::start_proxy,
             commands::stop_proxy,
             commands::create_ca,
+            commands::intercept_state,
+            commands::set_intercept_enabled,
+            commands::set_hold_rules,
+            commands::forward_held,
+            commands::drop_held,
             commands::mcp_send_policy,
             commands::set_mcp_send_policy,
         ])

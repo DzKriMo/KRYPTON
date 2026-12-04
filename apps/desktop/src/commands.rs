@@ -8,8 +8,8 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use krypton_application::{
-    InterceptMode, Krypton, McpSendPolicy, MessagePart, Overview, Redaction, SendRequest,
-    default_client_options,
+    HoldRules, InterceptMode, Krypton, McpSendPolicy, MessagePart, Overview, Redaction,
+    SendRequest, default_client_options,
 };
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery};
 use krypton_http_model::crlf_head;
@@ -22,8 +22,8 @@ use tokio::sync::oneshot;
 
 use crate::state::{AppState, RunningProxy};
 use crate::views::{
-    AuditEntry, ExchangeDetail, ExchangeSummary, Message, ProxyStatus, RuleInput, RuleView,
-    ScopeView, TrafficFilter,
+    AuditEntry, ExchangeDetail, ExchangeSummary, HeldView, InterceptView, Message, ProxyStatus,
+    RuleInput, RuleView, ScopeView, TrafficFilter,
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -121,6 +121,7 @@ fn detail(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<ExchangeDetail>
     Ok(ExchangeDetail {
         summary: ExchangeSummary::from(&record),
         request: load(MessagePart::Request)?,
+        original_request: load(MessagePart::OriginalRequest)?,
         response: load(MessagePart::Response)?,
     })
 }
@@ -333,7 +334,8 @@ pub async fn start_proxy(
         };
         let mut proxy = Proxy::bind(config, app.capture_sink())
             .await
-            .map_err(|e| format!("Could not listen on {address}: {e}"))?;
+            .map_err(|e| format!("Could not listen on {address}: {e}"))?
+            .with_holds(state.intercept()?.controller());
         let mut intercept = None;
         if intercept_https {
             let ca = CertificateAuthority::load(&ca_dir()?).map_err(text)?;
@@ -397,6 +399,62 @@ async fn stop_running_proxy(state: &AppState) {
 pub async fn stop_proxy(state: State<'_, AppState>) -> Result<ProxyStatus> {
     stop_running_proxy(&state).await;
     proxy_status(state).await
+}
+
+// Intercept ----------------------------------------------------------------
+
+fn intercept_view(state: &AppState) -> Result<InterceptView> {
+    let session = state.intercept()?;
+    Ok(InterceptView {
+        enabled: session.is_enabled(),
+        rules: session.rules(),
+        held: session.pending().iter().map(HeldView::from).collect(),
+    })
+}
+
+#[tauri::command]
+pub async fn intercept_state(state: State<'_, AppState>) -> Result<InterceptView> {
+    intercept_view(&state)
+}
+
+#[tauri::command]
+pub async fn set_intercept_enabled(
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<InterceptView> {
+    state
+        .intercept()?
+        .set_enabled(&ACTOR, enabled)
+        .map_err(text)?;
+    intercept_view(&state)
+}
+
+#[tauri::command]
+pub async fn set_hold_rules(rules: HoldRules, state: State<'_, AppState>) -> Result<InterceptView> {
+    state.intercept()?.set_rules(&ACTOR, rules).map_err(text)?;
+    intercept_view(&state)
+}
+
+/// Forwards a held request. `edited` replaces the request when given;
+/// `fix_length` corrects its Content-Length first.
+#[tauri::command]
+pub async fn forward_held(
+    id: u64,
+    edited: Option<String>,
+    fix_length: bool,
+    state: State<'_, AppState>,
+) -> Result<InterceptView> {
+    state
+        .intercept()?
+        .forward(&ACTOR, id, edited.map(String::into_bytes), fix_length)
+        .map_err(text)?;
+    intercept_view(&state)
+}
+
+#[tauri::command]
+pub async fn drop_held(id: u64, state: State<'_, AppState>) -> Result<InterceptView> {
+    state.intercept()?.drop_request(&ACTOR, id).map_err(text)?;
+    intercept_view(&state)
 }
 
 // Settings -----------------------------------------------------------------

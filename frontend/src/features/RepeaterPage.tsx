@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type ExchangeDetail } from "../lib/api";
+import { restoreLineEndings } from "../lib/text";
 import { MessageView } from "./MessageView";
 
 export interface RepeaterSeed {
@@ -33,7 +34,10 @@ export function RepeaterPage({ seed }: { seed: RepeaterSeed | null }) {
     setBusy(true);
     setError(null);
     try {
-      setResult(await api.sendRequest(target, request, parent, raw));
+      // Keep the line endings of a request loaded from history; text areas
+      // would otherwise turn its CRLFs into LFs.
+      const text = raw ? request : restoreLineEndings(seed?.request ?? request, request);
+      setResult(await api.sendRequest(target, text, parent, raw));
     } catch (e) {
       setError(errorText(e));
     } finally {

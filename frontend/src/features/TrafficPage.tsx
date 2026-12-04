@@ -185,7 +185,16 @@ export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: Repeat
             {selected.summary.parent && (
               <p className="muted small pad">Derived from {selected.summary.parent}</p>
             )}
-            <MessageView title="Request" message={selected.request} />
+            <MessageView
+              title={selected.originalRequest ? "Request (as sent, edited)" : "Request"}
+              message={selected.request}
+            />
+            {selected.originalRequest && (
+              <MessageView
+                title="Original request (before editing)"
+                message={selected.originalRequest}
+              />
+            )}
             <MessageView title="Response" message={selected.response} />
           </>
         ) : (

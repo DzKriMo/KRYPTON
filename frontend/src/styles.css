@@ -458,3 +458,62 @@ ul.rules li {
 .card > input {
   width: 100%;
 }
+
+/* Intercept */
+
+button.toggle {
+  color: var(--text);
+  background: transparent;
+  border-color: var(--line);
+}
+
+button.toggle.on {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+button.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.pane.queue {
+  flex: 0.6;
+}
+
+.rules-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+ul.held-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+}
+
+ul.held-list li {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+ul.held-list li:hover {
+  background: var(--panel-2);
+}
+
+ul.held-list li.selected {
+  background: rgba(52, 211, 153, 0.14);
+}
+
+.toolbar .ellipsis.grow {
+  flex: 1 1 240px;
+}

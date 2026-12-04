@@ -48,7 +48,30 @@ export interface Message {
 export interface ExchangeDetail {
   summary: ExchangeSummary;
   request: Message | null;
+  /** The client's request before it was edited while held, if it was. */
+  originalRequest: Message | null;
   response: Message | null;
+}
+
+export interface HoldRules {
+  inScopeOnly: boolean;
+  urlContains: string | null;
+  methods: string[];
+}
+
+export interface HeldRequest {
+  id: number;
+  method: string;
+  url: string;
+  text: string;
+  binary: boolean;
+  heldAt: string;
+}
+
+export interface InterceptState {
+  enabled: boolean;
+  rules: HoldRules;
+  held: HeldRequest[];
 }
 
 export interface TrafficFilter {
@@ -137,6 +160,14 @@ export const api = {
     invoke<ProxyStatus>("start_proxy", { listen, interceptHttps, interceptOutOfScope }),
   stopProxy: () => invoke<ProxyStatus>("stop_proxy"),
   createCa: () => invoke<string>("create_ca"),
+
+  interceptState: () => invoke<InterceptState>("intercept_state"),
+  setInterceptEnabled: (enabled: boolean) =>
+    invoke<InterceptState>("set_intercept_enabled", { enabled }),
+  setHoldRules: (rules: HoldRules) => invoke<InterceptState>("set_hold_rules", { rules }),
+  forwardHeld: (id: number, edited: string | null, fixLength: boolean) =>
+    invoke<InterceptState>("forward_held", { id, edited, fixLength }),
+  dropHeld: (id: number) => invoke<InterceptState>("drop_held", { id }),
 
   mcpSendPolicy: () => invoke<McpSendPolicy>("mcp_send_policy"),
   setMcpSendPolicy: (policy: McpSendPolicy) =>
