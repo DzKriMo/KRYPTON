@@ -759,6 +759,7 @@ dependencies = [
  "krypton-tls",
  "proptest",
  "rcgen",
+ "thiserror",
  "time",
  "tokio",
  "tokio-rustls",

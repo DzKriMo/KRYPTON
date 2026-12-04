@@ -4,22 +4,20 @@
 //! intercepted TLS tunnels. The only difference is how a request target is
 //! turned into an upstream server, which [`Mode`] decides.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
 use krypton_http_model::{Framing, RequestHead, parse_request_head, parse_response_head};
-use krypton_tls::rustls::ClientConfig;
 use krypton_tls::rustls::pki_types::ServerName;
 use time::OffsetDateTime;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio_rustls::{TlsAcceptor, TlsConnector};
+use tokio_rustls::TlsAcceptor;
 use tracing::debug;
-use url::{Host, Url};
 
 use crate::capture::{Capture, CapturedExchange};
 use crate::io::{read_head, relay_body, send_error, timed};
+use crate::origin::{ConnectAddr, Origin, parse_authority, rewrite_target, split_absolute};
 use crate::stream::{BoxStream, Prefixed};
 use crate::{Context, Intercept};
 
@@ -91,89 +89,6 @@ async fn session(mut client: Conn, mode: Mode, context: &Context) {
     }
 }
 
-enum ConnectAddr {
-    Name(String, u16),
-    Ip(SocketAddr),
-}
-
-impl ConnectAddr {
-    async fn connect(&self) -> std::io::Result<TcpStream> {
-        match self {
-            ConnectAddr::Name(name, port) => TcpStream::connect((name.as_str(), *port)).await,
-            ConnectAddr::Ip(addr) => TcpStream::connect(addr).await,
-        }
-    }
-}
-
-/// An upstream server and how to reach it.
-struct Origin {
-    /// Host as it appears in URLs; IPv6 addresses keep their brackets.
-    host: String,
-    port: u16,
-    addr: ConnectAddr,
-    /// Set for HTTPS origins: the name to verify and the client settings.
-    tls: Option<(ServerName<'static>, Arc<ClientConfig>)>,
-}
-
-impl Origin {
-    async fn connect(&self, context: &Context) -> Result<BoxStream, Failure> {
-        let config = &context.config;
-        let (host, port) = (&self.host, self.port);
-        let tcp = match timed(config.connect_timeout, self.addr.connect()).await {
-            Ok(tcp) => tcp,
-            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
-                return Err(Failure::reply(
-                    504,
-                    format!("timed out connecting to {host}:{port}"),
-                ));
-            }
-            Err(e) => {
-                return Err(Failure::reply(
-                    502,
-                    format!("could not connect to {host}:{port}: {e}"),
-                ));
-            }
-        };
-        let Some((name, tls_config)) = &self.tls else {
-            return Ok(Box::new(tcp));
-        };
-        let connector = TlsConnector::from(Arc::clone(tls_config));
-        let tls = timed(config.connect_timeout, connector.connect(name.clone(), tcp))
-            .await
-            .map_err(|e| {
-                Failure::reply(502, format!("TLS handshake with {host}:{port} failed: {e}"))
-            })?;
-        Ok(Box::new(tls))
-    }
-}
-
-/// Parses `host[:port]`, using the URL parser so hosts are handled the same
-/// way as everywhere else in KRYPTON.
-fn parse_authority(
-    authority: &str,
-    default_port: Option<u16>,
-) -> Result<(String, u16, ConnectAddr), String> {
-    let url = Url::parse(&format!("http://{authority}/"))
-        .map_err(|e| format!("invalid authority `{authority}`: {e}"))?;
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(format!(
-            "authority `{authority}` must not contain credentials"
-        ));
-    }
-    let port = url
-        .port()
-        .or(default_port)
-        .ok_or_else(|| format!("authority `{authority}` has no port"))?;
-    let addr = match url.host() {
-        Some(Host::Domain(d)) => ConnectAddr::Name(d.to_string(), port),
-        Some(Host::Ipv4(ip)) => ConnectAddr::Ip(SocketAddr::from((ip, port))),
-        Some(Host::Ipv6(ip)) => ConnectAddr::Ip(SocketAddr::from((ip, port))),
-        None => return Err(format!("authority `{authority}` has no host")),
-    };
-    let host = url.host_str().unwrap_or_default().to_string();
-    Ok((host, port, addr))
-}
-
 /// Where one request goes.
 struct Destination {
     origin: Arc<Origin>,
@@ -187,23 +102,14 @@ struct Destination {
 impl Destination {
     /// For ordinary proxy requests in absolute form.
     fn from_absolute(target: &str) -> Result<Self, String> {
-        let rest = target
-            .get(..7)
-            .filter(|scheme| scheme.eq_ignore_ascii_case("http://"))
-            .map(|_| &target[7..])
-            .ok_or_else(|| {
-                "expected an absolute http:// URL; configure KRYPTON as an HTTP proxy \
-                 (HTTPS goes through CONNECT)"
-                    .to_string()
-            })?;
-        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-        let (authority, tail) = rest.split_at(authority_end);
-        let tail = tail.split('#').next().unwrap_or_default();
-        let origin_form = match tail.chars().next() {
-            None => "/".to_string(),
-            Some('?') => format!("/{tail}"),
-            Some(_) => tail.to_string(),
+        let not_proxy = || {
+            "expected an absolute http:// URL; configure KRYPTON as an HTTP proxy              (HTTPS goes through CONNECT)"
+                .to_string()
         };
+        let (https, authority, origin_form) = split_absolute(target).ok_or_else(not_proxy)?;
+        if https {
+            return Err(not_proxy());
+        }
         let (host, port, addr) = parse_authority(authority, Some(80))?;
         Ok(Self {
             origin: Arc::new(Origin {
@@ -235,25 +141,6 @@ impl Destination {
             origin_form: target.to_string(),
             url: format!("https://{}{port}{path}", origin.host),
         })
-    }
-}
-
-/// Replaces the request target in the first line of `head`, keeping the
-/// method, version token, line ending and all headers exactly as sent.
-fn rewrite_target(head: &[u8], new_target: &str) -> Vec<u8> {
-    let line_end = head.iter().position(|&b| b == b'\n').unwrap_or(head.len());
-    let line = &head[..line_end];
-    let first_space = line.iter().position(|&b| b == b' ');
-    let last_space = line.iter().rposition(|&b| b == b' ');
-    match (first_space, last_space) {
-        (Some(first), Some(last)) if first < last => {
-            let mut out = Vec::with_capacity(head.len());
-            out.extend_from_slice(&head[..=first]);
-            out.extend_from_slice(new_target.as_bytes());
-            out.extend_from_slice(&head[last..]);
-            out
-        }
-        _ => head.to_vec(),
     }
 }
 
@@ -385,7 +272,12 @@ async fn exchange(
         .framing()
         .map_err(|e| Failure::reply(400, e.to_string()))?;
 
-    let mut upstream = BufReader::new(destination.origin.connect(context).await?);
+    let stream = destination
+        .origin
+        .connect(config.connect_timeout)
+        .await
+        .map_err(|e| Failure::reply(e.status, e.message))?;
+    let mut upstream = BufReader::new(stream);
 
     let upstream_error =
         |e: std::io::Error| Failure::reply(502, format!("forwarding request failed: {e}"));
@@ -680,23 +572,5 @@ mod tests {
             Destination::within(&origin, "/").expect("valid").url,
             "https://shop.test:8443/"
         );
-    }
-
-    #[test]
-    fn rewrite_keeps_everything_but_the_target() {
-        let head = b"GET http://a.test/x HTTP/1.1\r\nHost: a.test\r\n\r\n";
-        assert_eq!(
-            rewrite_target(head, "/x"),
-            b"GET /x HTTP/1.1\r\nHost: a.test\r\n\r\n"
-        );
-        let lf = b"POST http://a.test/ HTTP/1.0\nX: y\n\n";
-        assert_eq!(rewrite_target(lf, "/"), b"POST / HTTP/1.0\nX: y\n\n");
-    }
-
-    #[test]
-    fn connect_authority_needs_a_port() {
-        assert!(parse_authority("a.test:443", None).is_ok());
-        assert!(parse_authority("a.test", None).is_err());
-        assert!(parse_authority("[::1]:8443", None).is_ok());
     }
 }

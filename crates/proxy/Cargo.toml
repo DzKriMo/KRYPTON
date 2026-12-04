@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 krypton-http-model.workspace = true
 krypton-tls.workspace = true
+thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true

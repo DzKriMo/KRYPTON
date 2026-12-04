@@ -6,5 +6,5 @@ mod ca;
 mod interceptor;
 
 pub use ca::{CA_CERT_FILE, CA_KEY_FILE, CaError, CertificateAuthority};
-pub use interceptor::Interceptor;
+pub use interceptor::{Interceptor, client_config, client_config_with_roots};
 pub use rustls;

@@ -17,8 +17,10 @@
 //! leaves classification to whoever implements [`CaptureSink`].
 
 mod capture;
+pub mod client;
 mod connection;
 mod io;
+mod origin;
 mod stream;
 
 use std::future::Future;

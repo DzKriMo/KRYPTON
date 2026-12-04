@@ -40,13 +40,33 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 
 const HTTP1: &[u8] = b"http/1.1";
 
+/// Client settings that verify servers against the Mozilla root store and
+/// offer only HTTP/1.1. Used for requests KRYPTON sends itself.
+pub fn client_config() -> Result<Arc<ClientConfig>, CaError> {
+    client_config_with_roots(RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    })
+}
+
+/// Like [`client_config`], trusting `roots` instead.
+pub fn client_config_with_roots(roots: RootCertStore) -> Result<Arc<ClientConfig>, CaError> {
+    let mut config = ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    // HTTP/2 is not supported yet, so never negotiate it.
+    config.alpn_protocols = vec![HTTP1.to_vec()];
+    Ok(Arc::new(config))
+}
+
 impl Interceptor {
     /// Verifies upstream servers against the Mozilla root store.
     pub fn new(ca: CertificateAuthority) -> Result<Self, CaError> {
-        let roots = RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-        };
-        Self::with_upstream_roots(ca, roots)
+        Ok(Self {
+            ca,
+            leaves: Mutex::new(HashMap::new()),
+            upstream: client_config()?,
+        })
     }
 
     /// Verifies upstream servers against `roots` instead of the default
@@ -55,16 +75,10 @@ impl Interceptor {
         ca: CertificateAuthority,
         roots: RootCertStore,
     ) -> Result<Self, CaError> {
-        let mut upstream = ClientConfig::builder_with_provider(provider())
-            .with_safe_default_protocol_versions()?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        // HTTP/2 is not supported yet, so never negotiate it on either side.
-        upstream.alpn_protocols = vec![HTTP1.to_vec()];
         Ok(Self {
             ca,
             leaves: Mutex::new(HashMap::new()),
-            upstream: Arc::new(upstream),
+            upstream: client_config_with_roots(roots)?,
         })
     }
 
