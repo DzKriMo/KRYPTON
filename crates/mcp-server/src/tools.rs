@@ -4,8 +4,9 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use krypton_application::{Krypton, MessagePart, Redaction};
+use krypton_application::{Krypton, MessagePart, Redaction, SendRequest};
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, ExchangeRecord, TrafficQuery};
+use krypton_http_model::crlf_head;
 use krypton_scope::Verdict;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -13,6 +14,7 @@ use serde_json::{Map, Value, json};
 use time::format_description::well_known::Rfc3339;
 
 use crate::protocol::{INTERNAL_ERROR, INVALID_PARAMS, RpcError};
+use crate::sender::Sender;
 
 /// Most exchanges one traffic tool call returns.
 const MAX_PAGE: u32 = 200;
@@ -96,7 +98,7 @@ pub fn definitions() -> Vec<Value> {
             exchange_id,
         ),
     ];
-    tools
+    let mut definitions: Vec<Value> = tools
         .into_iter()
         .map(|(name, description, schema)| {
             json!({
@@ -106,7 +108,42 @@ pub fn definitions() -> Vec<Value> {
                 "annotations": read_only,
             })
         })
-        .collect()
+        .collect();
+
+    // These send real traffic, which may change state on the target.
+    let sends = json!({ "readOnlyHint": false, "destructiveHint": true, "openWorldHint": true });
+    let policy_note = "Only works when a person has allowed MCP sends for this project \
+        (`krypton settings mcp-send in-scope`). The destination must be in scope. Each session \
+        may send a limited number of requests.";
+    definitions.push(json!({
+        "name": "send_request",
+        "description": format!("Send a raw HTTP/1.1 request to a target and return the response. {policy_note}"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": { "type": "string", "description": "scheme://host[:port] to send to, no path." },
+                "request": { "type": "string", "description": "The raw request: request line, headers, blank line, body. Bare LF line endings in the head are turned into CRLF." },
+                "parent_exchange_id": { "type": "string", "description": "Exchange this request was derived from, to link them in history." }
+            },
+            "required": ["target", "request"],
+            "additionalProperties": false
+        },
+        "annotations": sends,
+    }));
+    definitions.push(json!({
+        "name": "replay_exchange",
+        "description": format!("Send a captured request again, unchanged, to the same origin and return the new response. {policy_note}"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "exchange_id": { "type": "string", "description": "Exchange to replay." }
+            },
+            "required": ["exchange_id"],
+            "additionalProperties": false
+        },
+        "annotations": sends,
+    }));
+    definitions
 }
 
 /// What a tool produced, before it is wrapped for the wire.
@@ -119,7 +156,12 @@ struct Outcome {
     detail: Option<String>,
 }
 
-pub fn call(app: &Krypton, actor: &Actor, params: &Value) -> Result<Value, RpcError> {
+pub fn call(
+    app: &Krypton,
+    actor: &Actor,
+    sender: &mut Sender,
+    params: &Value,
+) -> Result<Value, RpcError> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
@@ -138,6 +180,8 @@ pub fn call(app: &Krypton, actor: &Actor, params: &Value) -> Result<Value, RpcEr
         "get_recent_traffic" => with_detail(recent_traffic(app, &args), &args),
         "get_request" => message(app, actor, &args, MessagePart::Request),
         "get_response" => message(app, actor, &args, MessagePart::Response),
+        "send_request" => send_request(app, actor, sender, &args),
+        "replay_exchange" => replay_exchange(app, actor, sender, &args),
         other => {
             return Err(RpcError::new(
                 INVALID_PARAMS,
@@ -381,35 +425,111 @@ fn message(app: &Krypton, actor: &Actor, args: &Value, part: MessagePart) -> Out
         Err(e) => return no_target(Err(e)),
     };
     let target = Some(args.exchange_id.clone());
-    let result = (|| {
-        let id: ExchangeId = args
-            .exchange_id
-            .parse()
-            .map_err(|_| format!("`{}` is not a valid exchange id", args.exchange_id))?;
-        let view = app
-            .message(actor, id, part, Redaction::Redact)
-            .map_err(|e| e.to_string())?;
-        let Some(view) = view else {
-            return Ok(json!({
-                "exchange_id": id.to_string(),
-                "part": part,
-                "present": false,
-            }));
-        };
-        let (encoding, content, cut) = encode(&view.bytes);
-        Ok(json!({
+    let result =
+        parse_exchange_id(&args.exchange_id).and_then(|id| message_view(app, actor, id, part));
+    Outcome {
+        result,
+        target,
+        detail: None,
+    }
+}
+
+fn parse_exchange_id(text: &str) -> Result<ExchangeId, String> {
+    text.parse()
+        .map_err(|_| format!("`{text}` is not a valid exchange id"))
+}
+
+/// One side of an exchange, redacted, size capped and labelled untrusted.
+fn message_view(
+    app: &Krypton,
+    actor: &Actor,
+    id: ExchangeId,
+    part: MessagePart,
+) -> Result<Value, String> {
+    let view = app
+        .message(actor, id, part, Redaction::Redact)
+        .map_err(|e| e.to_string())?;
+    let Some(view) = view else {
+        return Ok(json!({
             "exchange_id": id.to_string(),
             "part": part,
-            "present": true,
-            "size": view.total_len,
-            "stored_truncated": view.truncated,
-            "output_truncated": cut,
-            "redacted_headers": view.redacted_headers,
-            "encoding": encoding,
-            "content": content,
-            "notice": UNTRUSTED_NOTICE,
-        }))
+            "present": false,
+        }));
+    };
+    let (encoding, content, cut) = encode(&view.bytes);
+    Ok(json!({
+        "exchange_id": id.to_string(),
+        "part": part,
+        "present": true,
+        "size": view.total_len,
+        "stored_truncated": view.truncated,
+        "output_truncated": cut,
+        "redacted_headers": view.redacted_headers,
+        "encoding": encoding,
+        "content": content,
+        "notice": UNTRUSTED_NOTICE,
+    }))
+}
+
+/// The result of a send: the new exchange and its response.
+fn sent(
+    app: &Krypton,
+    actor: &Actor,
+    sender: &Sender,
+    record: &ExchangeRecord,
+) -> Result<Value, String> {
+    Ok(json!({
+        "exchange": summary(record),
+        "parent_exchange_id": record.parent.map(|p| p.to_string()),
+        "response": message_view(app, actor, record.id, MessagePart::Response)?,
+        "sends_remaining_this_session": sender.remaining(),
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SendArgs {
+    target: String,
+    request: String,
+    parent_exchange_id: Option<String>,
+}
+
+fn send_request(app: &Krypton, actor: &Actor, sender: &mut Sender, args: &Value) -> Outcome {
+    let args: SendArgs = match parse_args(args) {
+        Ok(a) => a,
+        Err(e) => return no_target(Err(e)),
+    };
+    let target = Some(args.target.clone());
+    let result = (|| {
+        let parent = args
+            .parent_exchange_id
+            .as_deref()
+            .map(parse_exchange_id)
+            .transpose()?;
+        let request = SendRequest {
+            target: args.target.clone(),
+            request: crlf_head(args.request.as_bytes()),
+            parent,
+        };
+        let record = sender.send(app, actor, request)?;
+        sent(app, actor, sender, &record)
     })();
+    Outcome {
+        result,
+        target,
+        detail: None,
+    }
+}
+
+fn replay_exchange(app: &Krypton, actor: &Actor, sender: &mut Sender, args: &Value) -> Outcome {
+    let args: MessageArgs = match parse_args(args) {
+        Ok(a) => a,
+        Err(e) => return no_target(Err(e)),
+    };
+    let target = Some(args.exchange_id.clone());
+    let result = parse_exchange_id(&args.exchange_id)
+        .and_then(|id| sender.replay(app, actor, id))
+        .and_then(|record| sent(app, actor, sender, &record));
     Outcome {
         result,
         target,

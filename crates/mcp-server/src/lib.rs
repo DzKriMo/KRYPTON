@@ -5,11 +5,14 @@
 //! tools. See `docs/decisions/0003-mcp-server.md` for why this is not
 //! built on an SDK yet.
 //!
-//! Every tool is read-only and every tool call is written to the project
-//! audit log before its result is returned. A call that cannot be
-//! audited fails.
+//! Most tools are read-only. The two that send traffic only work when a
+//! person has allowed MCP sends for the project, are limited per session,
+//! and are scope-checked by the application layer. Every tool call is
+//! written to the project audit log before its result is returned; a call
+//! that cannot be audited fails.
 
 mod protocol;
+mod sender;
 mod tools;
 
 use std::io::{self, BufRead, Write};
@@ -17,6 +20,7 @@ use std::io::{self, BufRead, Write};
 use krypton_application::Krypton;
 
 pub use protocol::{McpServer, SUPPORTED_PROTOCOL_VERSIONS};
+pub use sender::{MAX_SENDS_PER_SESSION, MIN_SEND_INTERVAL};
 
 /// Serves MCP on stdin/stdout until stdin closes.
 pub fn serve_stdio(app: Krypton) -> io::Result<()> {

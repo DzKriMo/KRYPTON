@@ -3,6 +3,7 @@ use krypton_domain::Actor;
 use serde_json::{Value, json};
 use tracing::{debug, warn};
 
+use crate::sender::Sender;
 use crate::tools;
 
 /// Protocol revisions this server understands, newest first.
@@ -38,6 +39,7 @@ impl RpcError {
 pub struct McpServer {
     app: Krypton,
     actor: Actor,
+    sender: Sender,
 }
 
 impl McpServer {
@@ -45,6 +47,7 @@ impl McpServer {
         Self {
             app,
             actor: Actor::Mcp(None),
+            sender: Sender::new(),
         }
     }
 
@@ -103,7 +106,7 @@ impl McpServer {
             "initialize" => Ok(self.initialize(&params)),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": tools::definitions() })),
-            "tools/call" => tools::call(&self.app, &self.actor, &params),
+            "tools/call" => tools::call(&self.app, &self.actor, &mut self.sender, &params),
             other => Err(RpcError::new(
                 METHOD_NOT_FOUND,
                 format!("method not found: {other}"),

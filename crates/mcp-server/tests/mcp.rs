@@ -137,12 +137,15 @@ fn tools_are_listed_with_schemas() {
             "search_traffic",
             "get_recent_traffic",
             "get_request",
-            "get_response"
+            "get_response",
+            "send_request",
+            "replay_exchange"
         ]
     );
     for tool in tools {
         assert_eq!(tool["inputSchema"]["type"], "object");
-        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+        let sends = tool["name"] == "send_request" || tool["name"] == "replay_exchange";
+        assert_eq!(tool["annotations"]["readOnlyHint"], !sends);
     }
 }
 
@@ -363,5 +366,77 @@ fn audit_entries_record_filters_and_verdicts() {
     assert_eq!(
         check.detail.as_deref(),
         Some("not_included: https://other.test:443/, redirect from http://shop.test/")
+    );
+}
+
+/// A plain HTTP origin on localhost that answers every request with 200.
+fn local_origin() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut received = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !received.ends_with(b"\r\n\r\n") {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => received.extend_from_slice(&buf[..n]),
+                }
+            }
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nSet-Cookie: s=secret\r\nContent-Length: 5\r\n\r\nhello",
+            );
+        }
+    });
+    port
+}
+
+#[test]
+fn sending_needs_a_person_to_allow_it_and_stays_in_scope() {
+    let (_dir, app, mut server) = setup();
+    let port = local_origin();
+    let rule = ScopeRule::include(HostMatcher::network("127.0.0.1").expect("ip"));
+    app.add_scope_rule(&Actor::Cli, rule).expect("add");
+    // Bare LF line endings, as a model would often write them.
+    let args = json!({
+        "target": format!("http://127.0.0.1:{port}"),
+        "request": "GET /hi HTTP/1.1\nHost: local\n\n"
+    });
+
+    let refused = call(&mut server, "send_request", args.clone());
+    assert_eq!(refused["isError"], true);
+    let text = refused["content"][0]["text"].as_str().expect("text");
+    assert!(text.contains("mcp-send"), "{text}");
+
+    app.set_mcp_send_policy(&Actor::Cli, krypton_application::McpSendPolicy::InScope)
+        .expect("allow");
+    let result = call(&mut server, "send_request", args);
+    assert_eq!(result["isError"], false, "{result}");
+    let content = &result["structuredContent"];
+    assert_eq!(content["exchange"]["status"], 200);
+    assert_eq!(content["exchange"]["source"], "mcp");
+    let response = content["response"]["content"].as_str().expect("response");
+    assert!(response.ends_with("hello"));
+    assert!(response.contains("Set-Cookie: [redacted]"));
+    assert_eq!(content["sends_remaining_this_session"], 99);
+
+    let id = content["exchange"]["id"].as_str().expect("id").to_string();
+    let replayed = call(&mut server, "replay_exchange", json!({ "exchange_id": id }));
+    assert_eq!(replayed["isError"], false, "{replayed}");
+    assert_eq!(replayed["structuredContent"]["parent_exchange_id"], id);
+
+    let outside = call(
+        &mut server,
+        "send_request",
+        json!({ "target": "http://127.0.0.2:9", "request": "GET / HTTP/1.1\r\n\r\n" }),
+    );
+    assert_eq!(outside["isError"], true);
+    assert!(
+        outside["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .contains("out of scope")
     );
 }
