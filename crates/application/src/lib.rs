@@ -9,6 +9,7 @@ mod holds;
 mod intercept;
 mod repeater;
 mod service;
+mod sitemap;
 mod websocket;
 
 pub use holds::{HoldRules, InterceptSession};
@@ -19,3 +20,4 @@ pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
 pub use service::{
     AppError, Krypton, MessagePart, MessageView, Overview, Redaction, SENSITIVE_HEADERS,
 };
+pub use sitemap::{SiteMapEndpoint, SiteMapEndpointDetail, SiteMapQuery};

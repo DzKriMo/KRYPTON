@@ -15,6 +15,7 @@ krypton-scope.workspace = true
 krypton-storage.workspace = true
 krypton-tls.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tracing.workspace = true
@@ -23,6 +24,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rusqlite.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

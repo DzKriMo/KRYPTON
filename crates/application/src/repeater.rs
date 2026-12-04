@@ -13,6 +13,7 @@ use serde::Serialize;
 use url::Url;
 
 use crate::service::{AppError, Krypton};
+use crate::sitemap::{self, ExchangeView};
 
 /// Setting that controls whether MCP clients may send traffic.
 const MCP_SEND_SETTING: &str = "mcp.send";
@@ -222,6 +223,18 @@ impl Krypton {
             parent: request.parent,
         };
         store.insert_exchange(&record)?;
+        sitemap::index(
+            store,
+            &ExchangeView {
+                exchange: record.id,
+                method: &record.method,
+                url: &record.url,
+                at: record.started_at,
+                status: record.status_code,
+                request: &sent.request.bytes,
+                response: sent.response.as_ref().map(|r| r.bytes.as_slice()),
+            },
+        );
 
         let outcome = match (&sent.error, sent.status) {
             (Some(error), _) => format!("sent, failed: {error}"),

@@ -100,6 +100,7 @@ impl Krypton {
         let app = Self {
             store: Arc::new(Store::create(dir, name)?),
         };
+        app.mark_site_map_current()?;
         app.audit(
             AuditEvent::now(actor, "project.create", AuditOutcome::Allowed)
                 .with_target(name.to_string()),
@@ -107,10 +108,14 @@ impl Krypton {
         Ok(app)
     }
 
+    /// Opens a project. If the site map index is missing or was built by
+    /// older rules, it is rebuilt from history first (ADR 0007).
     pub fn open(dir: &Path) -> Result<Self> {
-        Ok(Self {
+        let app = Self {
             store: Arc::new(Store::open(dir)?),
-        })
+        };
+        app.ensure_site_map()?;
+        Ok(app)
     }
 
     pub(crate) fn store(&self) -> &Store {
