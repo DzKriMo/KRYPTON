@@ -7,6 +7,7 @@ pub mod audit;
 pub mod exchange;
 pub mod ids;
 pub mod project;
+pub mod repeater;
 pub mod sitemap;
 pub mod websocket;
 
@@ -14,6 +15,7 @@ pub use audit::{Actor, AuditEvent, AuditOutcome};
 pub use exchange::{ExchangeRecord, Source, TrafficQuery};
 pub use ids::{AuditId, BlobId, ExchangeId, ProjectId};
 pub use project::ProjectInfo;
+pub use repeater::{RepeaterCollection, RepeaterTab, Variable, is_variable_name};
 pub use sitemap::{
     EndpointDetail, EndpointKey, EndpointParam, EndpointSummary, Observation, ParamLocation,
 };

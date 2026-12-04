@@ -141,6 +141,39 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (endpoint_id, url)
     );
     "#,
+    // Version 6: the Repeater workspace and project variables (ADR 0008).
+    r#"
+    CREATE TABLE repeater_collections (
+        id        TEXT    PRIMARY KEY,
+        name      TEXT    NOT NULL,
+        position  INTEGER NOT NULL
+    );
+
+    CREATE TABLE repeater_tabs (
+        id             TEXT    PRIMARY KEY,
+        collection_id  TEXT    REFERENCES repeater_collections (id) ON DELETE SET NULL,
+        name           TEXT    NOT NULL,
+        target         TEXT    NOT NULL,
+        request        TEXT    NOT NULL,
+        raw            INTEGER NOT NULL,
+        use_variables  INTEGER NOT NULL,
+        parent_id      TEXT,
+        open           INTEGER NOT NULL,
+        position       INTEGER NOT NULL,
+        updated_ms     INTEGER NOT NULL
+    );
+
+    CREATE TABLE repeater_sends (
+        tab_id       TEXT NOT NULL REFERENCES repeater_tabs (id) ON DELETE CASCADE,
+        exchange_id  TEXT NOT NULL,
+        PRIMARY KEY (tab_id, exchange_id)
+    );
+
+    CREATE TABLE variables (
+        name   TEXT PRIMARY KEY,
+        value  TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// The schema version this build writes.
