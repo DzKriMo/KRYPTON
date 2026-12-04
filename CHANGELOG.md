@@ -10,6 +10,8 @@ All notable changes are recorded here. The format follows
 - HTTPS interception: `krypton ca` commands to create, show, export and
   regenerate a local CA, and `krypton proxy --intercept-https`, which
   decrypts in-scope hosts and leaves the rest as blind tunnels.
+- Property tests for HTTP parsing, framing, redaction, chunked relaying
+  and scope evaluation, and cargo-fuzz targets for the same code.
 - Apache License 2.0.
 - Cargo workspace with domain, scope, HTTP model, storage, proxy,
   application and MCP server crates.

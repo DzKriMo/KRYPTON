@@ -21,7 +21,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-CI runs the same three commands on Linux, macOS and Windows.
+CI runs the same three commands on Linux, macOS and Windows, and runs
+the fuzz targets in `fuzz/` for a short time. See [fuzz/README.md](fuzz/README.md).
 
 ## Guidelines
 

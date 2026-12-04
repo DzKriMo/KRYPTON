@@ -16,7 +16,7 @@ defend against and where. It will grow with the code.
 
 | Threat | Mitigation today |
 | ------ | ---------------- |
-| Malformed or hostile HTTP messages crash or confuse the proxy | Head size limit, header count limit, strict framing rules, idle timeouts, no `unsafe` code |
+| Malformed or hostile HTTP messages crash or confuse the proxy | Head size limit, header count limit, strict framing rules, idle timeouts, no `unsafe` code; property tests and cargo-fuzz targets for the parsers, framing and chunked relay |
 | Request smuggling through the proxy | Ambiguous framing is refused before forwarding; bodies are relayed by the same framing the proxy parsed |
 | Proxy exposed to the network | Binds to loopback by default; other addresses need `--allow-remote` |
 | Memory exhaustion from large bodies | Bodies are streamed; only the first `max_capture_bytes` of each message is kept |
@@ -34,6 +34,5 @@ defend against and where. It will grow with the code.
 
 - Response bodies can contain secrets; only headers are redacted.
 - Project export and import (archive traversal, decompression bombs).
-- Protocol parser fuzzing.
 - Plugin sandboxing, OAST and remote MCP transports, which do not exist
   yet.

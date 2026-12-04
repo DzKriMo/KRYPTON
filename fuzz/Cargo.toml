@@ -1,0 +1,53 @@
+[package]
+name = "krypton-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Fuzzing needs nightly, so this crate is its own workspace and stays out
+# of the main build.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+krypton-http-model = { path = "../crates/http-model" }
+krypton-scope = { path = "../crates/scope" }
+
+[[bin]]
+name = "request_head"
+path = "fuzz_targets/request_head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "response_head"
+path = "fuzz_targets/response_head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chunk_size"
+path = "fuzz_targets/chunk_size.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redact"
+path = "fuzz_targets/redact.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scope_url"
+path = "fuzz_targets/scope_url.rs"
+test = false
+doc = false
+bench = false

@@ -19,7 +19,7 @@ of the [specification](docs/specification-v0.1.md).
 - [x] HTTPS interception following the
       [TLS trust model](docs/architecture/tls-trust-model.md)
 - [ ] HTTP/2 spike and decision record
-- [ ] Fuzz the head parser, framing and chunked relay
+- [x] Fuzz the head parser, framing and chunked relay
 - [ ] History retention limits and blob cleanup
 - [ ] Project export with redaction
 
