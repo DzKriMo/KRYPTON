@@ -39,7 +39,7 @@ Goal: a manual engagement without needing another proxy.
 
 - [x] Intercept and edit requests in flight, with hold rules
 - [ ] Intercept and edit responses
-- [ ] HTTP/2 relaying as decided in ADR 0004
+- [x] HTTP/2 relaying as decided in ADR 0004
 - [ ] WebSocket message capture, editing and replay
 - [ ] Site map and endpoint and parameter inventory
 - [ ] Repeater tabs, collections, variables and response diff

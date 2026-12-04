@@ -1,6 +1,6 @@
 # 0004: HTTP/2 through the h2 crate, recorded as normalized messages
 
-Status: Accepted
+Status: Accepted, implemented
 
 ## Context
 
@@ -42,8 +42,11 @@ crate, and recorded each stream.
   bytes, no frame boundaries and no interleaving of different header
   names. This is stated wherever HTTP/2 records are shown.
 - Connecting upstream before finishing the client handshake adds one
-  round trip to every intercepted tunnel. It also means a tunnel to an
-  unreachable server fails before the client's TLS starts, which gives a
-  clearer error.
-- Implementation is tracked in the roadmap. Until then, interception
-  keeps offering `http/1.1` only.
+  round trip to intercepted tunnels whose client offers HTTP/2. If that
+  early connection fails or the server picks HTTP/1.1, the tunnel falls
+  back to HTTP/1.1 and each request reports its own outcome.
+- While intercept is holding requests, connections stay on HTTP/1.1, so
+  held requests can be edited as text. HTTP/2 holding is a possible later
+  step.
+- Replaying an HTTP/2 exchange sends it as HTTP/1.1, because the Repeater
+  speaks HTTP/1.1.

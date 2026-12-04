@@ -7,6 +7,10 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- HTTP/2 in intercepted HTTPS: the proxy checks what the real server
+  speaks before answering the client, relays HTTP/2 streams one to one and
+  records them as normalized `HTTP/2` exchanges. Replays of HTTP/2
+  exchanges are sent as HTTP/1.1.
 - Intercept: hold requests that match rules (in scope by default), edit,
   forward or drop them from the desktop app. Unanswered holds are dropped
   after 5 minutes. Edited exchanges keep the original request, and every

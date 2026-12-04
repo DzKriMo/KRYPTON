@@ -44,8 +44,9 @@ client, so it is the most sensitive thing KRYPTON creates.
 
 ## Protocol details
 
-- Only HTTP/1.1 is offered through ALPN on both sides, so clients never
-  try HTTP/2 inside an intercepted tunnel.
+- The client is offered HTTP/2 only after the real server has agreed to
+  it; otherwise both sides use HTTP/1.1. The server is always contacted
+  with the same certificate checks either way.
 - The certificate is chosen from the client's SNI, or the CONNECT host
   when the client sends none (normal for IP addresses). The real server is
   verified under the same name.

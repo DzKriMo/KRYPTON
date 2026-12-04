@@ -72,6 +72,14 @@ same request loop as for plain HTTP inside the tunnel. Each request goes
 to the real server over a new, verified TLS connection and is recorded
 with an `https://` URL. If no, the tunnel is spliced blind.
 
+Before answering the client's TLS handshake, the proxy reads its first
+message. If the client offers HTTP/2, the proxy connects to the real
+server first and offers the client HTTP/2 only if the server agreed, so
+both sides speak the same version. HTTP/2 streams are then relayed one to
+one by `proxy::h2relay` and recorded as normalized messages with protocol
+`HTTP/2` (ADR 0004). While intercept is holding requests, connections stay
+on HTTP/1.1 so held requests can be edited as text.
+
 ## Intercepting
 
 The proxy asks a `HoldController` about every request. While holding is
@@ -96,7 +104,7 @@ requests that get no answer are dropped, so the default is never to send.
 
 ## Things that are deliberately missing
 
-- HTTP/2. The design is settled in
-  [ADR 0004](docs/decisions/0004-http2-support.md) but not built yet.
-- Anything that sends traffic on its own (Repeater, crawler, scanner).
-  Those will go through the application layer and the scope engine.
+- Anything that sends traffic on its own initiative (crawler, scanner,
+  Intruder). Those will go through the application layer and the scope
+  engine, like the Repeater does.
+- HTTP/2 outside intercepted tunnels (plain-text `h2c`).

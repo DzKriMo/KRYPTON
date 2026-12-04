@@ -32,6 +32,9 @@ the server will receive.
 - **Forward unchanged** sends the original bytes.
 - **Drop** answers the client with a 403 and sends nothing.
 
+While intercept is on, new HTTPS connections use HTTP/1.1 even when the
+site supports HTTP/2, so every held request can be edited as text.
+
 A request nobody decides on is dropped after 5 minutes, so nothing is sent
 without a decision. Turning intercept off forwards everything held,
 unchanged. Edited exchanges keep the original request next to what was

@@ -20,7 +20,8 @@ server and a first desktop app. There is no crawler or scanner yet. See
 - **Proxy.** An HTTP/1.x proxy that forwards plain HTTP and records both
   sides byte for byte.
 - **HTTPS interception.** With a locally generated CA that you trust
-  yourself, HTTPS to in-scope hosts is decrypted and recorded. Other hosts
+  yourself, HTTPS to in-scope hosts is decrypted and recorded, over
+  HTTP/1.1 or HTTP/2, whichever the server speaks. Other hosts
   get a blind tunnel. See the
   [TLS trust model](docs/architecture/tls-trust-model.md).
 - **Traffic history.** Search by host, method, status, URL text and scope.
