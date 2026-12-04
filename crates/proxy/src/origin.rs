@@ -102,8 +102,16 @@ pub(crate) fn parse_authority(
             "authority `{authority}` must not contain credentials"
         ));
     }
+    // The URL parser drops a port equal to the scheme's default, so an
+    // explicit `:80` (as in `CONNECT host:80`) has to be noticed here.
+    let explicit_default = authority.rsplit_once(':').is_some_and(|(host, port)| {
+        !port.is_empty()
+            && port.bytes().all(|b| b.is_ascii_digit())
+            && (!host.starts_with('[') || host.ends_with(']'))
+    });
     let port = url
         .port()
+        .or(explicit_default.then_some(80))
         .or(default_port)
         .ok_or_else(|| format!("authority `{authority}` has no port"))?;
     let addr = match url.host() {
@@ -178,6 +186,11 @@ mod tests {
         assert!(parse_authority("a.test", None).is_err());
         assert!(parse_authority("[::1]:8443", None).is_ok());
         assert!(parse_authority("user@a.test:80", None).is_err());
+        // An explicit default port survives the URL parser dropping it.
+        assert_eq!(parse_authority("a.test:80", None).expect("port").1, 80);
+        assert_eq!(parse_authority("[::1]:80", None).expect("port").1, 80);
+        assert!(parse_authority("[::1]", None).is_err());
+        assert!(parse_authority("a.test:", None).is_err());
     }
 
     #[test]
