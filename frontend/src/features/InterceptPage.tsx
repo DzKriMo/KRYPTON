@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type HeldRequest, type HoldRules, type InterceptState } from "../lib/api";
+import { InspectorPanel } from "./InspectorPanel";
+import { ViewToggle } from "./TabEditor";
 import { restoreLineEndings, toLf } from "../lib/text";
 
 const POLL_MS = 500;
@@ -11,6 +13,7 @@ export function InterceptPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
   const [fixLength, setFixLength] = useState(true);
+  const [inspect, setInspect] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const apply = useCallback((next: InterceptState) => {
@@ -152,6 +155,7 @@ export function InterceptPage() {
               <span className="mono ellipsis grow" title={selected.url}>
                 {selected.method} {selected.url}
               </span>
+              {!selected.binary && <ViewToggle inspector={inspect} onChange={setInspect} />}
               <label className="check" title="Set Content-Length to the edited body's length">
                 <input
                   type="checkbox"
@@ -179,20 +183,26 @@ export function InterceptPage() {
                 but not edited here.
               </p>
             )}
-            <textarea
-              className="editor mono"
-              value={draft}
-              readOnly={selected.binary}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && e.ctrlKey) {
-                  e.preventDefault();
-                  forward(false);
-                }
-              }}
-              spellCheck={false}
-              aria-label="Held request"
-            />
+            {inspect && !selected.binary ? (
+              <div className="editor scroll">
+                <InspectorPanel text={draft} onChange={setDraft} />
+              </div>
+            ) : (
+              <textarea
+                className="editor mono"
+                value={draft}
+                readOnly={selected.binary}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && e.ctrlKey) {
+                    e.preventDefault();
+                    forward(false);
+                  }
+                }}
+                spellCheck={false}
+                aria-label="Held request"
+              />
+            )}
           </>
         ) : (
           <p className="muted pad">Nothing is held.</p>

@@ -579,6 +579,74 @@ table.diff-table tr.changed td.side:nth-child(4) {
   background: rgba(52, 211, 153, 0.14);
 }
 
+/* Inspector */
+
+.toggle {
+  display: inline-flex;
+}
+
+.toggle button {
+  border-radius: 0;
+  padding: 3px 8px;
+}
+
+.toggle button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.toggle button:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.editor.scroll {
+  overflow: auto;
+}
+
+.inspector {
+  overflow: auto;
+}
+
+.inspector-section {
+  padding: 4px 12px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.inspector-section h3 {
+  font-size: 12px;
+  margin: 6px 0;
+}
+
+table.pairs td {
+  border: none;
+  padding: 1px 4px 1px 0;
+}
+
+table.pairs td:first-child {
+  width: 34%;
+}
+
+table.pairs td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+
+table.pairs input {
+  width: 100%;
+  font-size: 12px;
+  padding: 2px 6px;
+}
+
+textarea.json {
+  width: 100%;
+  font-size: 12px;
+}
+
+ul.plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 /* Site map */
 
 .tree {

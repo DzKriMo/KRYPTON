@@ -10,12 +10,27 @@ import {
 } from "../lib/api";
 import { restoreLineEndings } from "../lib/text";
 import { DiffView } from "./DiffView";
+import { InspectorPanel } from "./InspectorPanel";
 import { MessageView } from "./MessageView";
 
 function sendLabel(s: ExchangeSummary, index: number, total: number): string {
   const time = s.startedAt.slice(11, 19);
   const status = s.status ?? (s.error ? "error" : "no response");
   return `#${total - index}  ${time}  ${status}`;
+}
+
+/** Switches a message between its raw text and the Inspector. */
+export function ViewToggle({ inspector, onChange }: { inspector: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <span className="toggle" role="group" aria-label="View">
+      <button className={inspector ? "subtle" : ""} onClick={() => onChange(false)}>
+        Raw
+      </button>
+      <button className={inspector ? "" : "subtle"} onClick={() => onChange(true)}>
+        Inspector
+      </button>
+    </span>
+  );
 }
 
 /** One Repeater tab: the request editor, the response and the send history. */
@@ -37,6 +52,8 @@ export function TabEditor({
   const [right, setRight] = useState("");
   const [part, setPart] = useState<"request" | "response">("response");
   const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [inspectRequest, setInspectRequest] = useState(false);
+  const [inspectResponse, setInspectResponse] = useState(false);
 
   const loadHistory = useCallback(async (show: boolean) => {
     const sends = await api.repeaterHistory(tab.id);
@@ -124,6 +141,7 @@ export function TabEditor({
             Variables
           </label>
           <span className="grow" />
+          <ViewToggle inspector={inspectRequest} onChange={setInspectRequest} />
           <select
             value={tab.collection ?? ""}
             onChange={(e) => set({ collection: e.target.value || null })}
@@ -139,25 +157,31 @@ export function TabEditor({
           </select>
         </div>
         {tab.parent && <p className="muted small pad">Edited from exchange {tab.parent}</p>}
-        <textarea
-          className="editor mono"
-          value={tab.request}
-          onChange={(e) =>
-            set({
-              // Keep the line ending style the request came with, unless
-              // the person asked for exactly what they typed.
-              request: tab.raw ? e.target.value : restoreLineEndings(tab.request, e.target.value),
-            })
-          }
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && e.ctrlKey) {
-              e.preventDefault();
-              void send();
+        {inspectRequest ? (
+          <div className="editor scroll">
+            <InspectorPanel text={tab.request} onChange={(request) => set({ request })} />
+          </div>
+        ) : (
+          <textarea
+            className="editor mono"
+            value={tab.request}
+            onChange={(e) =>
+              set({
+                // Keep the line ending style the request came with, unless
+                // the person asked for exactly what they typed.
+                request: tab.raw ? e.target.value : restoreLineEndings(tab.request, e.target.value),
+              })
             }
-          }}
-          spellCheck={false}
-          aria-label="Raw request"
-        />
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && e.ctrlKey) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            spellCheck={false}
+            aria-label="Raw request"
+          />
+        )}
         <p className="muted small pad">
           The target must be in scope. Unless Raw is ticked, bare line feeds in the head are sent
           as CRLF. With Variables on, defined {"{{name}}"} placeholders are filled in; anything
@@ -212,6 +236,7 @@ export function TabEditor({
                 </span>
               )}
               <span className="grow" />
+              {result?.response && <ViewToggle inspector={inspectResponse} onChange={setInspectResponse} />}
               <button
                 className="subtle"
                 onClick={startCompare}
@@ -233,7 +258,11 @@ export function TabEditor({
         ) : result ? (
           <>
             {result.summary.error && <div className="banner error">{result.summary.error}</div>}
-            <MessageView title="Response" message={result.response} />
+            {inspectResponse && result.response ? (
+              <InspectorPanel text={result.response.text} />
+            ) : (
+              <MessageView title="Response" message={result.response} />
+            )}
           </>
         ) : (
           !error && <p className="muted pad">Send the request to see the response.</p>

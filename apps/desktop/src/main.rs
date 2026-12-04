@@ -54,6 +54,8 @@ fn main() {
             repeater::set_variable,
             repeater::remove_variable,
             repeater::compare_exchanges,
+            repeater::inspect_message,
+            repeater::apply_inspector_edit,
             commands::audit_log,
             commands::proxy_status,
             commands::start_proxy,

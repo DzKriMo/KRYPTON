@@ -159,6 +159,49 @@ export interface Comparison {
   redacted_headers: number;
 }
 
+export interface InspectedParam {
+  name: string;
+  value: string;
+  lossy: boolean;
+}
+
+export interface Jwt {
+  token: string;
+  location: string;
+  header: unknown;
+  claims: unknown;
+  alg: string | null;
+  signed: boolean;
+  times: [string, string][];
+  notes: string[];
+}
+
+/** Field names follow the codec (snake_case). */
+export interface Inspection {
+  start_line:
+    | { kind: "request"; method: string; target: string; version: string }
+    | { kind: "response"; version: string; status: number | null; reason: string }
+    | { kind: "unknown"; text: string };
+  headers: { name: string; value: string }[];
+  query: InspectedParam[];
+  cookies: InspectedParam[];
+  set_cookies: { name: string; value: string; attributes: string[] }[];
+  form: InspectedParam[];
+  body: { size: number; content_type: string | null; encoding: string | null; json: string | null };
+  jwts: Jwt[];
+}
+
+export type ParamLocation = "query" | "cookie" | "form";
+
+export type InspectorEdit =
+  | { op: "set_header"; index: number; name: string; value: string }
+  | { op: "add_header"; name: string; value: string }
+  | { op: "remove_header"; index: number }
+  | { op: "set_param"; location: ParamLocation; index: number; name: string; value: string }
+  | { op: "add_param"; location: ParamLocation; name: string; value: string }
+  | { op: "remove_param"; location: ParamLocation; index: number }
+  | { op: "set_body"; text: string };
+
 export interface HoldRules {
   inScopeOnly: boolean;
   urlContains: string | null;
@@ -289,6 +332,10 @@ export const api = {
   variables: () => invoke<Variable[]>("variables"),
   setVariable: (name: string, value: string) => invoke<Variable[]>("set_variable", { name, value }),
   removeVariable: (name: string) => invoke<Variable[]>("remove_variable", { name }),
+
+  inspectMessage: (text: string) => invoke<Inspection>("inspect_message", { text }),
+  applyInspectorEdit: (text: string, edit: InspectorEdit, updateLength: boolean) =>
+    invoke<string>("apply_inspector_edit", { text, edit, updateLength }),
 
   compareExchanges: (left: string, right: string, part: "request" | "response", reveal: boolean) =>
     invoke<Comparison>("compare_exchanges", { left, right, part, reveal }),

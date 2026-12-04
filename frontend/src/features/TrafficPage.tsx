@@ -9,6 +9,8 @@ import {
 } from "../lib/api";
 import { MessageView } from "./MessageView";
 import { WebSocketMessages } from "./WebSocketMessages";
+import { InspectorPanel } from "./InspectorPanel";
+import { ViewToggle } from "./TabEditor";
 import type { RepeaterSeed } from "./RepeaterPage";
 
 const PAGE_SIZE = 200;
@@ -19,6 +21,7 @@ export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: Repeat
   const [live, setLive] = useState(true);
   const [selected, setSelected] = useState<ExchangeDetail | null>(null);
   const [revealed, setRevealed] = useState(false);
+  const [inspect, setInspect] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -164,6 +167,7 @@ export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: Repeat
                 {selected.summary.method} {selected.summary.url}
               </span>
               <span className="grow" />
+              <ViewToggle inspector={inspect} onChange={setInspect} />
               <button onClick={replay} title="Send the stored request again, unchanged">
                 Replay
               </button>
@@ -192,17 +196,30 @@ export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: Repeat
             {selected.summary.parent && (
               <p className="muted small pad">Derived from {selected.summary.parent}</p>
             )}
-            <MessageView
-              title={selected.originalRequest ? "Request (as sent, changed)" : "Request"}
-              message={selected.request}
-            />
-            {selected.originalRequest && (
+            {inspect ? (
+              <>
+                <div className="message-head">Request</div>
+                {selected.request && <InspectorPanel text={selected.request.text} />}
+                <div className="message-head">Response</div>
+                {selected.response ? (
+                  <InspectorPanel text={selected.response.text} />
+                ) : (
+                  <p className="muted pad">Nothing recorded.</p>
+                )}
+              </>
+            ) : (
+              <MessageView
+                title={selected.originalRequest ? "Request (as sent, changed)" : "Request"}
+                message={selected.request}
+              />
+            )}
+            {!inspect && selected.originalRequest && (
               <MessageView
                 title="Original request (as the client sent it)"
                 message={selected.originalRequest}
               />
             )}
-            <MessageView title="Response" message={selected.response} />
+            {!inspect && <MessageView title="Response" message={selected.response} />}
             {selected.summary.status === 101 && (
               <WebSocketMessages exchangeId={selected.summary.id} />
             )}

@@ -1,6 +1,7 @@
 //! Tauri commands for the Repeater workspace, project variables and
 //! response diff (ADR 0008). Thin wrappers over the application layer.
 
+use krypton_application::codec::{self, Edit, Inspection};
 use krypton_application::{
     Comparison, DiffSide, MessagePart, NewTab, Redaction, RepeaterWorkspace,
 };
@@ -232,6 +233,21 @@ pub async fn remove_variable(name: String, state: State<'_, AppState>) -> Result
     let app = state.app()?;
     app.remove_variable(&ACTOR, &name).map_err(text)?;
     app.variables(&ACTOR).map_err(text)
+}
+
+// Inspector ------------------------------------------------------------------
+
+/// Reads raw message text into parts. Sent as the codec shapes it
+/// (snake_case field names).
+#[tauri::command]
+pub async fn inspect_message(text: String) -> Inspection {
+    codec::inspect(&text, time::OffsetDateTime::now_utc())
+}
+
+/// Applies one Inspector edit and returns the new raw text.
+#[tauri::command]
+pub async fn apply_inspector_edit(text: String, edit: Edit, update_length: bool) -> Result<String> {
+    codec::apply(&text, &edit, update_length).map_err(crate::commands::text)
 }
 
 // Diff -----------------------------------------------------------------------
