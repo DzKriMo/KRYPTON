@@ -1,7 +1,7 @@
 //! Shapes sent to the front end. They are flat and use plain strings so
 //! the TypeScript side does not need to know about Rust types.
 
-use krypton_application::MessageView;
+use krypton_application::{MessageView, SiteMapEndpoint, SiteMapEndpointDetail};
 use krypton_domain::{ExchangeRecord, WsMessage};
 use krypton_scope::ScopeRule;
 use serde::{Deserialize, Serialize};
@@ -140,6 +140,109 @@ impl From<&WsMessage> for WsMessageView {
             compressed: m.compressed,
             injected: m.injected,
             at: m.at.format(&Rfc3339).unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct Count {
+    pub value: String,
+    pub count: u64,
+}
+
+fn counts<T: ToString>(items: &[(T, u64)]) -> Vec<Count> {
+    items
+        .iter()
+        .map(|(value, count)| Count {
+            value: value.to_string(),
+            count: *count,
+        })
+        .collect()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndpointView {
+    pub id: u64,
+    pub origin: String,
+    pub method: String,
+    pub path: String,
+    pub hits: u64,
+    pub statuses: Vec<Count>,
+    pub content_types: Vec<Count>,
+    pub param_count: u64,
+    pub in_scope: bool,
+    pub last_seen: String,
+    pub last_exchange: String,
+    pub last_url: String,
+}
+
+impl From<&SiteMapEndpoint> for EndpointView {
+    fn from(e: &SiteMapEndpoint) -> Self {
+        let s = &e.endpoint;
+        Self {
+            id: s.id,
+            origin: s.key.origin(),
+            method: s.key.method.clone(),
+            path: s.key.path.clone(),
+            hits: s.hits,
+            statuses: counts(&s.statuses),
+            content_types: counts(&s.content_types),
+            param_count: s.param_count,
+            in_scope: e.in_scope,
+            last_seen: s.last_seen.format(&Rfc3339).unwrap_or_default(),
+            last_exchange: s.last_exchange.to_string(),
+            last_url: s.last_url.clone(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ParamView {
+    pub location: String,
+    pub name: String,
+    pub count: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndpointDetailView {
+    #[serde(flatten)]
+    pub endpoint: EndpointView,
+    pub first_seen: String,
+    pub params: Vec<ParamView>,
+    pub sample_urls: Vec<String>,
+    pub scope_explanation: String,
+}
+
+impl From<SiteMapEndpointDetail> for EndpointDetailView {
+    fn from(d: SiteMapEndpointDetail) -> Self {
+        let first_seen = d
+            .endpoint
+            .summary
+            .first_seen
+            .format(&Rfc3339)
+            .unwrap_or_default();
+        let params = d
+            .endpoint
+            .params
+            .iter()
+            .map(|p| ParamView {
+                location: p.location.to_string(),
+                name: p.name.clone(),
+                count: p.count,
+            })
+            .collect();
+        let summary = SiteMapEndpoint {
+            endpoint: d.endpoint.summary,
+            in_scope: d.in_scope,
+        };
+        Self {
+            endpoint: EndpointView::from(&summary),
+            first_seen,
+            params,
+            sample_urls: d.endpoint.sample_urls,
+            scope_explanation: d.scope_explanation,
         }
     }
 }

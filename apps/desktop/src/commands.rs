@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use krypton_application::{
     HoldRules, InterceptMode, Krypton, McpSendPolicy, MessagePart, Overview, Redaction,
-    SendRequest, default_client_options,
+    SendRequest, SiteMapQuery, default_client_options,
 };
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery};
 use krypton_http_model::crlf_head;
@@ -22,8 +22,9 @@ use tokio::sync::oneshot;
 
 use crate::state::{AppState, RunningProxy};
 use crate::views::{
-    AuditEntry, ExchangeDetail, ExchangeSummary, HeldView, InterceptView, Message, ProxyStatus,
-    RuleInput, RuleView, ScopeView, TrafficFilter, WebSocketView, WsMessageView,
+    AuditEntry, EndpointDetailView, EndpointView, ExchangeDetail, ExchangeSummary, HeldView,
+    InterceptView, Message, ProxyStatus, RuleInput, RuleView, ScopeView, TrafficFilter,
+    WebSocketView, WsMessageView,
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -133,6 +134,35 @@ pub async fn get_exchange(
     state: State<'_, AppState>,
 ) -> Result<ExchangeDetail> {
     detail(&state.app()?, parse_id(&id)?, reveal)
+}
+
+// Site map -----------------------------------------------------------------
+
+#[tauri::command]
+pub async fn site_map(
+    host: Option<String>,
+    in_scope_only: bool,
+    state: State<'_, AppState>,
+) -> Result<Vec<EndpointView>> {
+    let host = host.map(|h| h.trim().to_string()).filter(|h| !h.is_empty());
+    let endpoints = state
+        .app()?
+        .site_map(&SiteMapQuery {
+            host,
+            in_scope_only,
+        })
+        .map_err(text)?;
+    Ok(endpoints.iter().map(EndpointView::from).collect())
+}
+
+#[tauri::command]
+pub async fn site_map_endpoint(id: u64, state: State<'_, AppState>) -> Result<EndpointDetailView> {
+    Ok(state.app()?.site_map_endpoint(id).map_err(text)?.into())
+}
+
+#[tauri::command]
+pub async fn rebuild_site_map(state: State<'_, AppState>) -> Result<u64> {
+    state.app()?.rebuild_site_map(&ACTOR).map_err(text)
 }
 
 // WebSockets ---------------------------------------------------------------

@@ -5,17 +5,27 @@ import { Dashboard } from "./features/Dashboard";
 import { ProxyPage } from "./features/ProxyPage";
 import { InterceptPage } from "./features/InterceptPage";
 import { TrafficPage } from "./features/TrafficPage";
+import { SiteMapPage } from "./features/SiteMapPage";
 import { ScopePage } from "./features/ScopePage";
 import { RepeaterPage, type RepeaterSeed } from "./features/RepeaterPage";
 import { AuditPage } from "./features/AuditPage";
 
-type Page = "dashboard" | "proxy" | "intercept" | "traffic" | "scope" | "repeater" | "audit";
+type Page =
+  | "dashboard"
+  | "proxy"
+  | "intercept"
+  | "traffic"
+  | "sitemap"
+  | "scope"
+  | "repeater"
+  | "audit";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "dashboard", label: "Dashboard" },
   { id: "proxy", label: "Proxy" },
   { id: "intercept", label: "Intercept" },
   { id: "traffic", label: "Traffic" },
+  { id: "sitemap", label: "Site map" },
   { id: "scope", label: "Scope" },
   { id: "repeater", label: "Repeater" },
   { id: "audit", label: "Audit log" },
@@ -27,7 +37,7 @@ export function App() {
   const [seed, setSeed] = useState<RepeaterSeed | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Ctrl+1 to Ctrl+7 switch pages.
+  // Ctrl+1 to Ctrl+8 switch pages.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.shiftKey) return;
@@ -95,6 +105,7 @@ export function App() {
         {page === "proxy" && <ProxyPage />}
         {page === "intercept" && <InterceptPage />}
         {page === "traffic" && <TrafficPage onSendToRepeater={sendToRepeater} />}
+        {page === "sitemap" && <SiteMapPage onSendToRepeater={sendToRepeater} />}
         {page === "scope" && <ScopePage />}
         {page === "repeater" && <RepeaterPage seed={seed} />}
         {page === "audit" && <AuditPage />}

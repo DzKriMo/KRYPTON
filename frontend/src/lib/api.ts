@@ -76,6 +76,35 @@ export interface WebSocketView {
   live: boolean;
 }
 
+export interface Count {
+  value: string;
+  count: number;
+}
+
+export interface EndpointView {
+  id: number;
+  /** `scheme://host[:port]`, default port left out. */
+  origin: string;
+  method: string;
+  /** Path template, such as `/users/{n}`. */
+  path: string;
+  hits: number;
+  statuses: Count[];
+  contentTypes: Count[];
+  paramCount: number;
+  inScope: boolean;
+  lastSeen: string;
+  lastExchange: string;
+  lastUrl: string;
+}
+
+export interface EndpointDetail extends EndpointView {
+  firstSeen: string;
+  params: { location: string; name: string; count: number }[];
+  sampleUrls: string[];
+  scopeExplanation: string;
+}
+
 export interface HoldRules {
   inScopeOnly: boolean;
   urlContains: string | null;
@@ -166,6 +195,10 @@ export const api = {
   getExchange: (id: string, reveal = false) =>
     invoke<ExchangeDetail>("get_exchange", { id, reveal }),
 
+  siteMap: (host: string, inScopeOnly: boolean) =>
+    invoke<EndpointView[]>("site_map", { host: host || null, inScopeOnly }),
+  siteMapEndpoint: (id: number) => invoke<EndpointDetail>("site_map_endpoint", { id }),
+  rebuildSiteMap: () => invoke<number>("rebuild_site_map"),
   websocketMessages: (id: string, limit: number, offset: number) =>
     invoke<WebSocketView>("websocket_messages", { id, limit, offset }),
   sendWebsocketMessage: (id: string, payload: string, binary: boolean) =>
