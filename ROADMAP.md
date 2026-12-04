@@ -49,7 +49,8 @@ Goal: a manual engagement without needing another proxy.
       ([ADR 0008](docs/decisions/0008-repeater-workspace.md))
 - [x] Inspector: headers, cookies, JWT, parameters
       ([ADR 0009](docs/decisions/0009-inspector.md))
-- [ ] Decoder and Comparer
+- [x] Decoder and Comparer
+      ([ADR 0010](docs/decisions/0010-decoder-and-comparer.md))
 - [ ] Match-and-replace rules, upstream proxy, proxy authentication
 - [ ] Installers, signed releases and updates
 

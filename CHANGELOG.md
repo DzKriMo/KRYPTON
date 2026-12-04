@@ -7,6 +7,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Decoder: chained URL, Base64, Base64URL, hex, HTML entity, Unicode
+  escape, gzip, deflate and JWT steps that stop on errors and warn about
+  lossy or guessed results (`krypton decode`, desktop Decoder page).
+- Comparer: text, bytes (hex dump) and JSON structure comparison with
+  ignore rules for case, whitespace, regular expressions and JSON paths
+  (`krypton compare`, desktop Comparer page). `krypton diff` and the
+  Repeater compare gain the same modes and rules.
 - Inspector: headers, cookies, query and form parameters, Set-Cookie,
   JSON bodies and decoded JWTs (claims, times, unsigned and expired
   notes) next to the raw message in Repeater, Intercept and Traffic.

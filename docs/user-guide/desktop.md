@@ -15,9 +15,11 @@ actor recorded as `desktop`.
 | Site map | Endpoints by host and path with methods, status codes, parameters and raw URLs; scope per node; open the latest request in Repeater |
 | Scope | Add and remove rules; check why a URL is in or out of scope, including redirects |
 | Repeater | Tabs of raw requests saved in the project, collections, variables, send history and side by side diff |
+| Decoder | Run text through encode and decode steps and see each result |
+| Comparer | Compare two texts as lines, bytes or JSON, with ignore rules |
 | Audit log | Everything that changed the project or touched the network |
 
-`Ctrl+1` to `Ctrl+8` switch pages. `Ctrl+Enter` sends in Repeater and
+`Ctrl+1` to `Ctrl+9` switch to the first nine pages. `Ctrl+Enter` sends in Repeater and
 forwards in Intercept.
 
 ## Intercepting requests
@@ -70,6 +72,25 @@ and form values are shown decoded and encoded again when you change them.
 With **Update Content-Length** ticked, body edits correct the length. A
 JSON body is edited as text and applied when it is valid JSON. Token
 signatures are never checked.
+
+## Decoder and Comparer
+
+The Decoder runs the input through steps from top to bottom: URL,
+Base64, Base64URL, hex, HTML entities, Unicode escapes, gzip, deflate or
+JWT, each encoded or decoded. Each step shows its output. A step that
+fails stops the chain and says why; a step that only worked by ignoring
+whitespace, adding padding or keeping something malformed says so in
+yellow. Binary output is shown as hex and passed on unchanged.
+**Use as input** starts again from a step's output. JWT decoding gives
+the header, claims and signature as JSON; encoding that JSON again keeps
+the signature as it was, which will not match changed claims.
+
+The Comparer compares two texts. Paste them, or load the request or
+response of an exchange by id. **Text lines** can ignore case, whitespace
+and anything matching regular expressions, one per line. **Bytes**
+compares hex dumps. **JSON structure** lists added, removed and changed
+paths, can compare only keys and types, and can skip paths such as
+`$.meta` or `$.items[*].updated_at`. Lines are always shown as written.
 
 ## Repeater
 

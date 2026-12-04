@@ -44,6 +44,10 @@ server and a first desktop app. There is no crawler or scanner yet. See
 - **Inspector.** Headers, cookies, query and form parameters, JSON bodies
   and decoded JWTs next to the raw message. Edits rewrite only the part
   changed, so the raw text stays exact.
+- **Decoder and Comparer.** Chains of URL, Base64, Base64URL, hex, HTML,
+  Unicode escape, gzip, deflate and JWT steps that say when a step failed
+  or had to guess. Compare text, bytes or JSON structure, ignoring case,
+  whitespace, patterns or JSON paths.
 - **Variables and diff.** Project variables written `{{name}}` fill in
   tokens and other values at send time. Any two requests or responses can
   be compared side by side.
@@ -101,6 +105,10 @@ krypton send --target http://app.local:8080 --file request.txt
 krypton vars set token eyJhbGciOi...
 krypton send --target http://app.local:8080 --file request.txt --vars
 krypton diff <id> <other-id>
+
+# Peel layers off a value, and compare two JSON files by structure.
+krypton decode url-decode base64-decode gzip-decode -i 'H4sIAAAA...'
+krypton compare before.json after.json --mode json --ignore-path '$.meta'
 
 krypton audit
 ```
