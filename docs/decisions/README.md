@@ -14,3 +14,4 @@ changes, add a new record that supersedes the old one.
 | [0006](0006-websockets.md) | WebSocket capture and sending | Accepted |
 | [0007](0007-site-map.md) | Site map and endpoint inventory | Accepted |
 | [0008](0008-repeater-workspace.md) | Repeater tabs, collections, variables and response diff | Accepted |
+| [0009](0009-inspector.md) | Inspector over raw messages | Accepted |
