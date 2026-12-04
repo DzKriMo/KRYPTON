@@ -12,3 +12,4 @@ changes, add a new record that supersedes the old one.
 | [0004](0004-http2-support.md) | HTTP/2 through the h2 crate, recorded as normalized messages | Accepted |
 | [0005](0005-intercept-and-edit.md) | Intercepting and editing requests in flight | Accepted |
 | [0006](0006-websockets.md) | WebSocket capture and sending | Accepted |
+| [0007](0007-site-map.md) | Site map and endpoint inventory | Accepted |
