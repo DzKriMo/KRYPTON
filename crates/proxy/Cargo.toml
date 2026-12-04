@@ -17,6 +17,7 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 rcgen.workspace = true
 
 [lints]

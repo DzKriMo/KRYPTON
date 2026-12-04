@@ -288,4 +288,94 @@ mod tests {
         let mut cut: &[u8] = b"GET / HTTP/1.1\r\nA: b";
         assert!(read_head(&mut cut, 1024, IDLE).await.is_err());
     }
+
+    fn block_on<T>(fut: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("runtime")
+            .block_on(fut)
+    }
+
+    fn chunked(chunks: &[Vec<u8>], ext: Option<&str>, trailers: &[(String, String)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for chunk in chunks {
+            out.extend_from_slice(format!("{:x}", chunk.len()).as_bytes());
+            if let Some(ext) = ext {
+                out.extend_from_slice(format!(";{ext}").as_bytes());
+            }
+            out.extend_from_slice(b"\r\n");
+            out.extend_from_slice(chunk);
+            out.extend_from_slice(b"\r\n");
+        }
+        out.extend_from_slice(
+            b"0
+",
+        );
+        for (name, value) in trailers {
+            out.extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
+        }
+        out.extend_from_slice(b"\r\n");
+        out
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(500))]
+
+        /// A well-formed chunked body is relayed byte for byte and the relay
+        /// stops exactly at its end, leaving the next message untouched.
+        #[test]
+        fn chunked_bodies_relay_exactly(
+            chunks in proptest::collection::vec(proptest::collection::vec(proptest::prelude::any::<u8>(), 1..64), 0..8),
+            ext in proptest::option::of("[a-z]{1,6}=[a-z0-9]{1,6}"),
+            trailers in proptest::collection::vec(("[A-Za-z]{1,8}", "[a-z0-9]{0,8}"), 0..3),
+            next in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..32),
+        ) {
+            let body = chunked(&chunks, ext.as_deref(), &trailers);
+            let mut input = body.clone();
+            input.extend_from_slice(&next);
+            let (out, rest) = block_on(relay(&input, Framing::Chunked)).expect("valid body");
+            proptest::prop_assert_eq!(out, body);
+            proptest::prop_assert_eq!(rest, next);
+        }
+
+        /// Fixed-length bodies never read past their length.
+        #[test]
+        fn length_bodies_relay_exactly(
+            body in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..256),
+            next in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..32),
+        ) {
+            let mut input = body.clone();
+            input.extend_from_slice(&next);
+            let (out, rest) = block_on(relay(&input, Framing::Length(body.len() as u64))).expect("valid body");
+            proptest::prop_assert_eq!(out, body);
+            proptest::prop_assert_eq!(rest, next);
+        }
+
+        /// Arbitrary bytes in a chunked body produce an error or a result,
+        /// never a panic, and output never exceeds input.
+        #[test]
+        fn arbitrary_chunked_input_never_panics(
+            input in proptest::collection::vec(
+                proptest::prop_oneof![
+                    proptest::prelude::Just(b'\r'),
+                    proptest::prelude::Just(b'\n'),
+                    proptest::prelude::Just(b'0'),
+                    proptest::prelude::Just(b';'),
+                    proptest::prelude::any::<u8>(),
+                ],
+                0..256,
+            ),
+        ) {
+            if let Ok((out, rest)) = block_on(relay(&input, Framing::Chunked)) {
+                proptest::prop_assert_eq!(out.len() + rest.len(), input.len());
+            }
+        }
+
+        #[test]
+        fn arbitrary_heads_never_panic(input in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..512)) {
+            let mut src: &[u8] = &input;
+            let _ = block_on(read_head(&mut src, 256, IDLE));
+        }
+    }
 }
