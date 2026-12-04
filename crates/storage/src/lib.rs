@@ -1,0 +1,17 @@
+//! Project persistence.
+//!
+//! A project is a directory holding `krypton.db` (SQLite, for metadata
+//! and indexes) and `blobs/` (raw message bytes, one file per blob).
+//! Keeping bodies out of SQLite keeps the database small and lets large
+//! captures be streamed to disk later without a schema change.
+
+mod blobs;
+mod migrations;
+mod store;
+
+pub use store::{Store, StoreError};
+
+/// Name of the database file inside a project directory.
+pub const DB_FILE: &str = "krypton.db";
+/// Name of the blob directory inside a project directory.
+pub const BLOB_DIR: &str = "blobs";
