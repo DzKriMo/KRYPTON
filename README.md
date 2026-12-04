@@ -25,6 +25,8 @@ server and a first desktop app. There is no crawler or scanner yet. See
   [TLS trust model](docs/architecture/tls-trust-model.md).
 - **Traffic history.** Search by host, method, status, URL text and scope.
   Credential headers are redacted on display unless you ask to see them.
+- **Intercept.** Hold in-scope requests in the desktop app, edit them, then
+  forward or drop them. History keeps both the original and what was sent.
 - **Repeater.** Send a raw request to an in-scope target, or replay a
   captured one, from the CLI or through MCP. Replays link back to the
   exchange they came from.

@@ -37,7 +37,8 @@ where established tools are weak:
 
 Goal: a manual engagement without needing another proxy.
 
-- [ ] Intercept and edit requests in flight, with hold rules
+- [x] Intercept and edit requests in flight, with hold rules
+- [ ] Intercept and edit responses
 - [ ] HTTP/2 relaying as decided in ADR 0004
 - [ ] WebSocket message capture, editing and replay
 - [ ] Site map and endpoint and parameter inventory

@@ -72,6 +72,14 @@ same request loop as for plain HTTP inside the tunnel. Each request goes
 to the real server over a new, verified TLS connection and is recorded
 with an `https://` URL. If no, the tunnel is spliced blind.
 
+## Intercepting
+
+The proxy asks a `HoldController` about every request. While holding is
+on and the rules match, the request is read in full and parked until a
+person forwards it, edits it or drops it (ADR 0005). The application layer
+supplies the rules, backed by scope, and audits each decision. Held
+requests that get no answer are dropped, so the default is never to send.
+
 ## Data flow for one proxied request
 
 1. The proxy reads the request head and checks framing. Ambiguous framing

@@ -7,6 +7,10 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Intercept: hold requests that match rules (in scope by default), edit,
+  forward or drop them from the desktop app. Unanswered holds are dropped
+  after 5 minutes. Edited exchanges keep the original request, and every
+  decision is audited. Project schema version 3.
 - Desktop app (Tauri 2, React): proxy controls, live traffic with replay,
   scope editing and checks, Repeater and the audit log, all through the
   same application services as the CLI.

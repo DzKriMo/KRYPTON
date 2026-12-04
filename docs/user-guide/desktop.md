@@ -10,12 +10,32 @@ actor recorded as `desktop`.
 | ---- | --------------- |
 | Dashboard | Project counts; allow or stop MCP clients sending requests |
 | Proxy | Start and stop the proxy, turn on HTTPS decryption, create the CA |
+| Intercept | Hold matching requests, edit them, forward or drop them |
 | Traffic | Live list of captured exchanges with filters; view request and response; replay; open in Repeater |
 | Scope | Add and remove rules; check why a URL is in or out of scope, including redirects |
 | Repeater | Edit a raw request and send it to an in-scope target |
 | Audit log | Everything that changed the project or touched the network |
 
-`Ctrl+1` to `Ctrl+6` switch pages. `Ctrl+Enter` sends in Repeater.
+`Ctrl+1` to `Ctrl+7` switch pages. `Ctrl+Enter` sends in Repeater and
+forwards in Intercept.
+
+## Intercepting requests
+
+Turn intercept on and the proxy holds every request that matches the
+rules (by default, everything in scope; you can narrow it by method and
+URL text). Held requests queue on the left. The editor shows exactly what
+the server will receive.
+
+- **Forward** sends your edited version. With **Update Content-Length**
+  ticked, the length is corrected to match an edited body; untick it when
+  a mismatched length is the point of the test.
+- **Forward unchanged** sends the original bytes.
+- **Drop** answers the client with a 403 and sends nothing.
+
+A request nobody decides on is dropped after 5 minutes, so nothing is sent
+without a decision. Turning intercept off forwards everything held,
+unchanged. Edited exchanges keep the original request next to what was
+sent, and every decision is in the audit log.
 
 Captured content is always shown as text. The app never renders a
 response as a web page, because that content comes from the application
