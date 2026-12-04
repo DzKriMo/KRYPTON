@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod repeater;
 mod state;
 mod views;
 
@@ -39,6 +40,20 @@ fn main() {
             commands::check_url,
             commands::send_request,
             commands::replay,
+            repeater::repeater_workspace,
+            repeater::new_repeater_tab,
+            repeater::save_repeater_tab,
+            repeater::close_repeater_tab,
+            repeater::open_repeater_tab,
+            repeater::delete_repeater_tab,
+            repeater::repeater_history,
+            repeater::create_repeater_collection,
+            repeater::rename_repeater_collection,
+            repeater::delete_repeater_collection,
+            repeater::variables,
+            repeater::set_variable,
+            repeater::remove_variable,
+            repeater::compare_exchanges,
             commands::audit_log,
             commands::proxy_status,
             commands::start_proxy,

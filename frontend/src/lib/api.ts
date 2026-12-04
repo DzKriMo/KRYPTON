@@ -105,6 +105,60 @@ export interface EndpointDetail extends EndpointView {
   scopeExplanation: string;
 }
 
+export interface RepeaterTab {
+  id: string;
+  collection: string | null;
+  name: string;
+  target: string;
+  request: string;
+  raw: boolean;
+  useVariables: boolean;
+  parent: string | null;
+  open: boolean;
+  position: number;
+  updatedAt: string;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+}
+
+export interface Workspace {
+  collections: Collection[];
+  /** Open and saved tabs, in position order. */
+  tabs: RepeaterTab[];
+}
+
+export interface Variable {
+  name: string;
+  value: string;
+}
+
+export interface DiffLine {
+  number: number;
+  text: string;
+}
+
+export interface DiffRow {
+  kind: "equal" | "removed" | "added" | "changed";
+  left: DiffLine | null;
+  right: DiffLine | null;
+}
+
+/** Field names follow the application layer (snake_case). */
+export interface Comparison {
+  rows: DiffRow[];
+  identical: boolean;
+  removed: number;
+  added: number;
+  changed: number;
+  left_size: number;
+  right_size: number;
+  cut: boolean;
+  redacted_headers: number;
+}
+
 export interface HoldRules {
   inScopeOnly: boolean;
   urlContains: string | null;
@@ -209,8 +263,35 @@ export const api = {
   checkUrl: (url: string, redirectFrom?: string) =>
     invoke<Decision>("check_url", { url, redirectFrom: redirectFrom || null }),
 
-  sendRequest: (target: string, request: string, parent: string | null, raw: boolean) =>
-    invoke<ExchangeDetail>("send_request", { target, request, parent, raw }),
+  sendRequest: (
+    target: string,
+    request: string,
+    parent: string | null,
+    raw: boolean,
+    tab: string | null = null,
+    useVariables = false,
+  ) =>
+    invoke<ExchangeDetail>("send_request", { target, request, parent, raw, tab, useVariables }),
+
+  repeaterWorkspace: () => invoke<Workspace>("repeater_workspace"),
+  newRepeaterTab: (target: string, request: string, parent: string | null) =>
+    invoke<RepeaterTab>("new_repeater_tab", { target, request, parent }),
+  saveRepeaterTab: (tab: RepeaterTab) => invoke<RepeaterTab>("save_repeater_tab", { tab }),
+  closeRepeaterTab: (id: string) => invoke<void>("close_repeater_tab", { id }),
+  openRepeaterTab: (id: string) => invoke<RepeaterTab>("open_repeater_tab", { id }),
+  deleteRepeaterTab: (id: string) => invoke<void>("delete_repeater_tab", { id }),
+  repeaterHistory: (id: string) => invoke<ExchangeSummary[]>("repeater_history", { id }),
+  createCollection: (name: string) => invoke<Collection>("create_repeater_collection", { name }),
+  renameCollection: (id: string, name: string) =>
+    invoke<void>("rename_repeater_collection", { id, name }),
+  deleteCollection: (id: string) => invoke<void>("delete_repeater_collection", { id }),
+
+  variables: () => invoke<Variable[]>("variables"),
+  setVariable: (name: string, value: string) => invoke<Variable[]>("set_variable", { name, value }),
+  removeVariable: (name: string) => invoke<Variable[]>("remove_variable", { name }),
+
+  compareExchanges: (left: string, right: string, part: "request" | "response", reveal: boolean) =>
+    invoke<Comparison>("compare_exchanges", { left, right, part, reveal }),
   replay: (id: string) => invoke<ExchangeDetail>("replay", { id }),
 
   auditLog: (limit: number) => invoke<AuditEntry[]>("audit_log", { limit }),

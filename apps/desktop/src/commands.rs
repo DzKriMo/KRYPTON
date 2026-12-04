@@ -27,15 +27,15 @@ use crate::views::{
     WebSocketView, WsMessageView,
 };
 
-type Result<T> = std::result::Result<T, String>;
+pub(crate) type Result<T> = std::result::Result<T, String>;
 
-const ACTOR: Actor = Actor::Desktop;
+pub(crate) const ACTOR: Actor = Actor::Desktop;
 
-fn text(e: impl std::fmt::Display) -> String {
+pub(crate) fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-fn parse_id(id: &str) -> Result<ExchangeId> {
+pub(crate) fn parse_id(id: &str) -> Result<ExchangeId> {
     ExchangeId::from_str(id).map_err(|_| format!("`{id}` is not a valid exchange id"))
 }
 
@@ -106,7 +106,7 @@ pub async fn list_traffic(
     Ok(records.iter().map(ExchangeSummary::from).collect())
 }
 
-fn detail(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<ExchangeDetail> {
+pub(crate) fn detail(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<ExchangeDetail> {
     let record = app.exchange(id).map_err(text)?;
     let redaction = if reveal {
         Redaction::Reveal
@@ -295,6 +295,8 @@ pub async fn send_request(
     request: String,
     parent: Option<String>,
     raw: bool,
+    tab: Option<String>,
+    use_variables: bool,
     state: State<'_, AppState>,
 ) -> Result<ExchangeDetail> {
     let app = state.app()?;
@@ -307,14 +309,18 @@ pub async fn send_request(
         .filter(|p| !p.is_empty())
         .map(|p| parse_id(&p))
         .transpose()?;
+    let tab = tab
+        .map(|t| uuid::Uuid::parse_str(&t).map_err(|_| format!("`{t}` is not a valid tab id")))
+        .transpose()?;
     let options = default_client_options().map_err(text)?;
     let record = app
         .send_request(
             &ACTOR,
             SendRequest {
-                target,
-                request: bytes,
                 parent,
+                tab,
+                use_variables,
+                ..SendRequest::new(target, bytes)
             },
             &options,
         )

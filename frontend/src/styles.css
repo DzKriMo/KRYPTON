@@ -448,6 +448,137 @@ ol.ws-messages li.incoming {
   padding-right: 0;
 }
 
+/* Repeater */
+
+.repeater {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: calc(100vh - 32px);
+}
+
+.repeater .split {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.tabstrip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.tabstrip .tab {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.tabstrip .tab.active {
+  border-color: var(--accent);
+}
+
+.tabstrip .tab button {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  padding: 4px 8px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabstrip .tab button.close {
+  color: var(--muted);
+  padding: 4px 8px 4px 2px;
+}
+
+.tabstrip .tab input {
+  width: 180px;
+  padding: 3px 6px;
+}
+
+.saved-mark {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.drawer {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  max-height: 40vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drawer .collection {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+ul.saved-tabs {
+  list-style: none;
+  margin: 4px 0 0;
+  padding-left: 12px;
+}
+
+ul.saved-tabs button.link {
+  margin-left: 0;
+  text-align: left;
+}
+
+table.vars input {
+  width: 100%;
+}
+
+table.vars td.grow {
+  width: 100%;
+}
+
+.diff {
+  flex: 1;
+  overflow: auto;
+}
+
+table.diff-table {
+  font-size: 12px;
+  table-layout: fixed;
+}
+
+table.diff-table td {
+  border: none;
+  padding: 0 6px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+table.diff-table td.no {
+  width: 40px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+
+table.diff-table tr.removed td.side:nth-child(2),
+table.diff-table tr.changed td.side:nth-child(2) {
+  background: rgba(248, 113, 113, 0.14);
+}
+
+table.diff-table tr.added td.side:nth-child(4),
+table.diff-table tr.changed td.side:nth-child(4) {
+  background: rgba(52, 211, 153, 0.14);
+}
+
 /* Site map */
 
 .tree {
