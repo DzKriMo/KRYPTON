@@ -23,6 +23,20 @@ impl MemorySink {
     fn take(&self) -> Vec<CapturedExchange> {
         std::mem::take(&mut *self.0.lock().expect("lock"))
     }
+
+    /// The proxy relays a response before it records the exchange, so a
+    /// client can see the reply slightly before the sink does.
+    async fn wait_for(&self, count: usize) -> Vec<CapturedExchange> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while self.0.lock().expect("lock").len() < count {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "expected {count} captured exchanges"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        self.take()
+    }
 }
 
 struct Harness {
@@ -165,7 +179,13 @@ async fn keeps_the_client_connection_alive() {
         assert_eq!(read_exactly(&mut client, expected.len()).await, expected);
     }
 
-    let statuses: Vec<_> = proxy.sink.take().iter().map(|e| e.status).collect();
+    let statuses: Vec<_> = proxy
+        .sink
+        .wait_for(2)
+        .await
+        .iter()
+        .map(|e| e.status)
+        .collect();
     assert_eq!(statuses, vec![Some(200), Some(404)]);
 }
 
