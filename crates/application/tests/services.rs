@@ -34,6 +34,7 @@ fn captured(url: &str, host: &str) -> CapturedExchange {
             format!("GET {url} HTTP/1.1\r\nHost: {host}\r\nCookie: session=secret\r\n\r\n")
                 .as_bytes(),
         ),
+        original_request: None,
         response: Some(message(
             b"HTTP/1.1 200 OK\r\nSet-Cookie: session=secret\r\nContent-Length: 2\r\n\r\nok",
         )),

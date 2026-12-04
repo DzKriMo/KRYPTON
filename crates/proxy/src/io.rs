@@ -200,6 +200,7 @@ pub async fn send_error<W: AsyncWrite + Unpin>(
 ) -> Result<()> {
     let reason = match status {
         400 => "Bad Request",
+        403 => "Forbidden",
         502 => "Bad Gateway",
         504 => "Gateway Timeout",
         _ => "Proxy Error",

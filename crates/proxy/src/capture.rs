@@ -24,7 +24,11 @@ pub struct CapturedExchange {
     pub port: u16,
     /// HTTP version token from the request line.
     pub protocol: String,
+    /// What was sent upstream.
     pub request: CapturedMessage,
+    /// What the client originally sent, when a person edited the request
+    /// before it was forwarded.
+    pub original_request: Option<CapturedMessage>,
     pub response: Option<CapturedMessage>,
     pub status: Option<u16>,
     /// Set when the exchange did not complete normally.

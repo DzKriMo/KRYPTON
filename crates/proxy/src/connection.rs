@@ -16,6 +16,7 @@ use tokio_rustls::TlsAcceptor;
 use tracing::debug;
 
 use crate::capture::{Capture, CapturedExchange};
+use crate::hold::{HoldController, MAX_HOLD_BYTES, Released};
 use crate::io::{read_head, relay_body, send_error, timed};
 use crate::origin::{ConnectAddr, Origin, parse_authority, rewrite_target, split_absolute};
 use crate::stream::{BoxStream, Prefixed};
@@ -201,6 +202,7 @@ async fn forward(
     .await;
     let Recording {
         request,
+        original,
         response,
         status,
     } = recording;
@@ -227,6 +229,7 @@ async fn forward(
             port: destination.origin.port,
             protocol: head.version.as_str().to_string(),
             request: request.finish(),
+            original_request: original.map(Capture::finish),
             response: (!response.is_empty()).then(|| response.finish()),
             status,
             error,
@@ -245,7 +248,10 @@ async fn forward(
 
 /// What has been seen of one exchange so far.
 struct Recording {
+    /// What was sent upstream.
     request: Capture,
+    /// What the client sent, when a person edited it before forwarding.
+    original: Option<Capture>,
     response: Capture,
     status: Option<u16>,
 }
@@ -254,9 +260,72 @@ impl Recording {
     fn new(limit: usize) -> Self {
         Self {
             request: Capture::new(limit),
+            original: None,
             response: Capture::new(limit),
             status: None,
         }
+    }
+}
+
+/// Reads the rest of a request into memory, holds it, and returns the
+/// bytes to send upstream and the method to read the response with.
+async fn hold_request(
+    client: &mut Conn,
+    head: &RequestHead,
+    head_bytes: &[u8],
+    destination: &Destination,
+    recording: &mut Recording,
+    holds: &HoldController,
+    context: &Context,
+) -> Result<(Vec<u8>, String), Failure> {
+    let framing = head
+        .framing()
+        .map_err(|e| Failure::reply(400, e.to_string()))?;
+    let mut body = Vec::new();
+    relay_body(
+        client,
+        &mut body,
+        framing,
+        &mut recording.request,
+        context.config.idle_timeout,
+    )
+    .await
+    .map_err(|e| Failure::reply(400, format!("reading the request body failed: {e}")))?;
+    let mut outgoing = rewrite_target(head_bytes, &destination.origin_form);
+    outgoing.extend_from_slice(&body);
+
+    if outgoing.len() > MAX_HOLD_BYTES {
+        debug!(
+            url = %destination.url,
+            "request is too large to hold, forwarding unchanged"
+        );
+        return Ok((outgoing, head.method.clone()));
+    }
+
+    match holds
+        .hold(&head.method, &destination.url, outgoing.clone())
+        .await
+    {
+        Released::Forward(bytes) => {
+            if bytes != outgoing {
+                let mut sent = Capture::new(context.config.max_capture_bytes);
+                sent.push(&bytes);
+                recording.original = Some(std::mem::replace(&mut recording.request, sent));
+            }
+            // An edit may change the method, which decides how to read the
+            // response (HEAD has no body).
+            let method = parse_request_head(&bytes)
+                .ok()
+                .flatten()
+                .map(|h| h.method)
+                .unwrap_or_else(|| head.method.clone());
+            Ok((bytes, method))
+        }
+        Released::Dropped => Err(Failure::reply(403, "the request was dropped in KRYPTON")),
+        Released::TimedOut => Err(Failure::reply(
+            403,
+            "the request was held without a decision for too long, so it was dropped",
+        )),
     }
 }
 
@@ -273,6 +342,31 @@ async fn exchange(
         .framing()
         .map_err(|e| Failure::reply(400, e.to_string()))?;
 
+    // A held request is read in full and replaced by whatever the person
+    // decided to send.
+    let held = match context
+        .holds
+        .as_ref()
+        .filter(|h| h.wants(&head.method, &destination.url))
+    {
+        Some(holds) => Some(
+            hold_request(
+                client,
+                head,
+                head_bytes,
+                destination,
+                recording,
+                holds,
+                context,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+    let method = held
+        .as_ref()
+        .map_or(head.method.as_str(), |(_, m)| m.as_str());
+
     let stream = destination
         .origin
         .connect(config.connect_timeout)
@@ -282,20 +376,29 @@ async fn exchange(
 
     let upstream_error =
         |e: std::io::Error| Failure::reply(502, format!("forwarding request failed: {e}"));
-    upstream
-        .get_mut()
-        .write_all(&rewrite_target(head_bytes, &destination.origin_form))
-        .await
-        .map_err(upstream_error)?;
-    relay_body(
-        client,
-        upstream.get_mut(),
-        request_framing,
-        &mut recording.request,
-        config.idle_timeout,
-    )
-    .await
-    .map_err(upstream_error)?;
+    match &held {
+        Some((bytes, _)) => upstream
+            .get_mut()
+            .write_all(bytes)
+            .await
+            .map_err(upstream_error)?,
+        None => {
+            upstream
+                .get_mut()
+                .write_all(&rewrite_target(head_bytes, &destination.origin_form))
+                .await
+                .map_err(upstream_error)?;
+            relay_body(
+                client,
+                upstream.get_mut(),
+                request_framing,
+                &mut recording.request,
+                config.idle_timeout,
+            )
+            .await
+            .map_err(upstream_error)?;
+        }
+    }
     upstream.get_mut().flush().await.map_err(upstream_error)?;
 
     loop {
@@ -328,7 +431,7 @@ async fn exchange(
         }
 
         let framing = parsed
-            .framing(&head.method)
+            .framing(method)
             .map_err(|e| Failure::closed(format!("bad response framing: {e}")))?;
         relay_body(
             &mut upstream,
@@ -403,6 +506,7 @@ impl Tunnel {
                 port: self.port,
                 protocol: self.head.version.as_str().to_string(),
                 request: request.finish(),
+                original_request: None,
                 response: None,
                 status,
                 error,

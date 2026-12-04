@@ -162,6 +162,7 @@ async fn replays_send_the_stored_bytes_and_link_back() {
             total_len: captured.len() as u64,
             truncated: false,
         },
+        original_request: None,
         response: None,
         status: None,
         error: None,

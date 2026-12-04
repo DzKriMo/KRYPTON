@@ -19,6 +19,7 @@
 mod capture;
 pub mod client;
 mod connection;
+mod hold;
 mod io;
 mod origin;
 mod stream;
@@ -33,6 +34,9 @@ use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 
 pub use capture::{CaptureSink, CapturedExchange, CapturedMessage};
+pub use hold::{
+    DEFAULT_HOLD_TIMEOUT, HeldRequest, HoldController, HoldDecision, HoldPolicy, MAX_HOLD_BYTES,
+};
 pub use krypton_tls::Interceptor;
 
 /// Decides which CONNECT tunnels are intercepted. Hosts it rejects get a
@@ -79,6 +83,7 @@ pub(crate) struct Context {
     pub config: ProxyConfig,
     pub sink: Arc<dyn CaptureSink>,
     pub intercept: Option<Intercept>,
+    pub holds: Option<HoldController>,
 }
 
 pub struct Proxy {
@@ -95,8 +100,16 @@ impl Proxy {
                 config,
                 sink,
                 intercept: None,
+                holds: None,
             },
         })
+    }
+
+    /// Lets `holds` pause requests for a person to edit, forward or drop.
+    /// Holding itself is switched on and off on the controller.
+    pub fn with_holds(mut self, holds: HoldController) -> Self {
+        self.context.holds = Some(holds);
+        self
     }
 
     /// Turns on HTTPS interception for CONNECT tunnels that `policy`
