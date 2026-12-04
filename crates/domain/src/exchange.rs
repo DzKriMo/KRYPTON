@@ -79,6 +79,9 @@ pub struct ExchangeRecord {
     pub duration_ms: Option<u64>,
     pub in_scope: bool,
     pub error: Option<String>,
+    /// The exchange this one was derived from, for example the captured
+    /// request a Repeater send started from.
+    pub parent: Option<ExchangeId>,
 }
 
 /// Filters for searching captured traffic. Empty fields match everything.

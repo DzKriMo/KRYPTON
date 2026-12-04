@@ -185,8 +185,8 @@ impl Store {
                 id, source, method, url, host, port, protocol,
                 request_blob, request_size, request_truncated,
                 response_blob, response_size, response_truncated,
-                status_code, started_at_ms, duration_ms, in_scope, error
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                status_code, started_at_ms, duration_ms, in_scope, error, parent_id
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
             params![
                 rec.id.to_string(),
                 rec.source.as_str(),
@@ -206,6 +206,7 @@ impl Store {
                 rec.duration_ms.map(to_i64).transpose()?,
                 rec.in_scope,
                 rec.error,
+                rec.parent.map(|p| p.to_string()),
             ],
         )?;
         Ok(())
@@ -278,6 +279,28 @@ impl Store {
         Ok((to_u64(total)?, to_u64(in_scope)?))
     }
 
+    // Settings ------------------------------------------------------------
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
     // Audit ---------------------------------------------------------------
 
     pub fn append_audit(&self, event: &AuditEvent) -> Result<()> {
@@ -343,7 +366,7 @@ impl Store {
 const EXCHANGE_COLUMNS: &str = "id, source, method, url, host, port, protocol,
     request_blob, request_size, request_truncated,
     response_blob, response_size, response_truncated,
-    status_code, started_at_ms, duration_ms, in_scope, error";
+    status_code, started_at_ms, duration_ms, in_scope, error, parent_id";
 
 /// A row as SQLite returns it, before ids and enums are validated.
 struct RawExchange {
@@ -365,6 +388,7 @@ struct RawExchange {
     duration_ms: Option<i64>,
     in_scope: bool,
     error: Option<String>,
+    parent_id: Option<String>,
 }
 
 impl RawExchange {
@@ -388,6 +412,7 @@ impl RawExchange {
             duration_ms: r.get(15)?,
             in_scope: r.get(16)?,
             error: r.get(17)?,
+            parent_id: r.get(18)?,
         })
     }
 
@@ -411,6 +436,7 @@ impl RawExchange {
             duration_ms: self.duration_ms.map(to_u64).transpose()?,
             in_scope: self.in_scope,
             error: self.error,
+            parent: self.parent_id.as_deref().map(parse_id).transpose()?,
         })
     }
 }

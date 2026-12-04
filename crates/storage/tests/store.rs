@@ -39,6 +39,7 @@ fn record(store: &Store, url: &str, host: &str, status: u16, in_scope: bool) -> 
         duration_ms: Some(5),
         in_scope,
         error: None,
+        parent: None,
     }
 }
 
@@ -47,7 +48,7 @@ fn create_open_and_refuse_overwrite() {
     let (dir, store) = project();
     let info = store.project().expect("project");
     assert_eq!(info.name, "test");
-    assert_eq!(info.schema_version, 1);
+    assert_eq!(info.schema_version, 2);
     drop(store);
 
     let reopened = Store::open(dir.path()).expect("open");
@@ -193,5 +194,31 @@ fn audit_log_is_append_only() {
     assert!(
         conn.execute("UPDATE audit_log SET actor = 'x'", [])
             .is_err()
+    );
+}
+
+#[test]
+fn parent_links_and_settings_persist() {
+    let (_dir, store) = project();
+    let original = record(&store, "http://a.test/", "a.test", 200, true);
+    let mut replay = record(&store, "http://a.test/", "a.test", 200, true);
+    replay.parent = Some(original.id);
+    store.insert_exchange(&original).expect("insert");
+    store.insert_exchange(&replay).expect("insert");
+    assert_eq!(
+        store
+            .exchange(replay.id)
+            .expect("get")
+            .expect("present")
+            .parent,
+        Some(original.id)
+    );
+
+    assert_eq!(store.setting("mcp.send").expect("get"), None);
+    store.set_setting("mcp.send", "in_scope").expect("set");
+    store.set_setting("mcp.send", "off").expect("overwrite");
+    assert_eq!(
+        store.setting("mcp.send").expect("get").as_deref(),
+        Some("off")
     );
 }

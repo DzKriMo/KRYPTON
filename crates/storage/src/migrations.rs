@@ -63,6 +63,17 @@ const MIGRATIONS: &[&str] = &[
     CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
     BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
     "#,
+    // Version 2: link derived exchanges to their source, and per-project
+    // settings.
+    r#"
+    ALTER TABLE exchanges ADD COLUMN parent_id TEXT;
+    CREATE INDEX exchanges_parent ON exchanges (parent_id);
+
+    CREATE TABLE settings (
+        key    TEXT PRIMARY KEY,
+        value  TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// The schema version this build writes.
@@ -73,6 +84,10 @@ pub fn current_version(conn: &Connection) -> Result<u32, StoreError> {
 }
 
 pub fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
+    migrate_to(conn, SCHEMA_VERSION)
+}
+
+fn migrate_to(conn: &mut Connection, target: u32) -> Result<(), StoreError> {
     let found = current_version(conn)?;
     if found > SCHEMA_VERSION {
         return Err(StoreError::NewerSchema {
@@ -80,11 +95,61 @@ pub fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
             supported: SCHEMA_VERSION,
         });
     }
-    for (index, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {
+    for (index, sql) in MIGRATIONS
+        .iter()
+        .enumerate()
+        .take(target as usize)
+        .skip(found as usize)
+    {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", index as u32 + 1)?;
         tx.commit()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A project written by schema version 1 keeps its data when opened by
+    /// a newer build.
+    #[test]
+    fn version_1_projects_upgrade_in_place() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        migrate_to(&mut conn, 1).expect("v1");
+        assert_eq!(current_version(&conn).expect("version"), 1);
+        conn.execute(
+            "INSERT INTO exchanges (id, source, method, url, host, port, protocol,
+                request_blob, request_size, request_truncated, response_truncated,
+                started_at_ms, in_scope)
+             VALUES ('e1', 'proxy', 'GET', 'http://a.test/', 'a.test', 80, 'HTTP/1.1',
+                'b1', 10, 0, 0, 1000, 1)",
+            [],
+        )
+        .expect("insert v1 row");
+
+        migrate(&mut conn).expect("upgrade");
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
+        let (url, parent): (String, Option<String>) = conn
+            .query_row(
+                "SELECT url, parent_id FROM exchanges WHERE id = 'e1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("row survives");
+        assert_eq!(url, "http://a.test/");
+        assert_eq!(parent, None);
+        conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])
+            .expect("settings table exists");
+    }
+
+    #[test]
+    fn migrating_twice_changes_nothing() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        migrate(&mut conn).expect("first");
+        migrate(&mut conn).expect("second");
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
+    }
 }
