@@ -54,6 +54,12 @@ enum Command {
     /// Browse captured traffic.
     #[command(subcommand)]
     Traffic(TrafficCommand),
+    /// Project variables, used as {{name}} by `krypton send --vars` and
+    /// the desktop Repeater.
+    #[command(subcommand)]
+    Vars(VarsCommand),
+    /// Compare two stored messages line by line.
+    Diff(DiffArgs),
     /// Endpoints found in captured traffic, by host and path.
     #[command(subcommand)]
     Sitemap(SitemapCommand),
@@ -77,6 +83,36 @@ enum Command {
     /// Model Context Protocol server.
     #[command(subcommand)]
     Mcp(McpCommand),
+}
+
+#[derive(Subcommand)]
+enum VarsCommand {
+    /// List variables and their values.
+    List,
+    /// Set a variable. Audited by name; the value is not logged.
+    Set { name: String, value: String },
+    /// Remove a variable.
+    Unset { name: String },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PartArg {
+    Request,
+    Response,
+}
+
+#[derive(Args)]
+struct DiffArgs {
+    /// Exchange on the left.
+    left: String,
+    /// Exchange on the right.
+    right: String,
+    /// Which message to compare.
+    #[arg(long, value_enum, default_value = "response")]
+    part: PartArg,
+    /// Show credential headers instead of redacting them. Audited.
+    #[arg(long)]
+    reveal: bool,
 }
 
 #[derive(Subcommand)]
@@ -212,6 +248,9 @@ struct SendArgs {
     /// Exchange this request was derived from, to link them in history.
     #[arg(long, value_name = "ID")]
     parent: Option<String>,
+    /// Replace `{{name}}` with project variables before sending.
+    #[arg(long)]
+    vars: bool,
     /// Show credential headers instead of redacting them. Audited.
     #[arg(long)]
     reveal: bool,
@@ -301,6 +340,8 @@ fn main() -> anyhow::Result<()> {
         Command::Proxy(args) => commands::proxy(&cli.project, args),
         Command::Ca(cmd) => commands::ca(cmd),
         Command::Traffic(cmd) => commands::traffic(&cli.project, cmd),
+        Command::Vars(cmd) => commands::vars(&cli.project, cmd),
+        Command::Diff(args) => commands::diff(&cli.project, args),
         Command::Sitemap(cmd) => commands::sitemap(&cli.project, cmd),
         Command::Send(args) => commands::send(&cli.project, args),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),

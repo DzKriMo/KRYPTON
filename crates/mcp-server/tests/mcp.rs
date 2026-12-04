@@ -142,6 +142,7 @@ fn tools_are_listed_with_schemas() {
             "get_response",
             "list_endpoints",
             "get_endpoint",
+            "compare_exchanges",
             "get_websocket_messages",
             "send_request",
             "replay_exchange"
@@ -566,4 +567,64 @@ fn endpoints_are_listed_and_detailed() {
     let entry = app.audit_log(1, 0).expect("audit").remove(0);
     assert_eq!(entry.action, "mcp.get_endpoint");
     assert_eq!(entry.target.as_deref(), Some("endpoint 999"));
+}
+
+#[test]
+fn exchanges_can_be_compared_with_secrets_redacted() {
+    let (_dir, app, mut server) = setup();
+    let ids: Vec<String> = ["/a", "/b"]
+        .iter()
+        .map(|path| {
+            let id = uuid::Uuid::new_v4();
+            let request = format!(
+                "GET http://shop.test{path} HTTP/1.1\r\nHost: shop.test\r\nCookie: s={path}\r\n\r\n"
+            );
+            app.capture_sink().record(CapturedExchange {
+                id,
+                started_at: time::OffsetDateTime::now_utc(),
+                duration: Duration::from_millis(1),
+                method: "GET".into(),
+                target: format!("http://shop.test{path}"),
+                host: "shop.test".into(),
+                port: 80,
+                protocol: "HTTP/1.1".into(),
+                request: CapturedMessage {
+                    total_len: request.len() as u64,
+                    bytes: request.into_bytes(),
+                    truncated: false,
+                },
+                original_request: None,
+                response: None,
+                status: None,
+                error: None,
+                tunnel: false,
+            });
+            id.to_string()
+        })
+        .collect();
+
+    let result = call(
+        &mut server,
+        "compare_exchanges",
+        json!({ "left_exchange_id": ids[0], "right_exchange_id": ids[1], "part": "request" }),
+    );
+    let c = &result["structuredContent"];
+    assert_eq!(c["identical"], false);
+    assert_eq!(
+        c["changed"], 1,
+        "only the request line; cookies are redacted"
+    );
+    assert_eq!(c["redacted_headers"], 2);
+    assert_eq!(
+        c["differences"][0]["right"],
+        "GET http://shop.test/b HTTP/1.1"
+    );
+    assert!(c["notice"].is_string());
+
+    let missing = call(
+        &mut server,
+        "compare_exchanges",
+        json!({ "left_exchange_id": ids[0], "right_exchange_id": ids[1] }),
+    );
+    assert_eq!(missing["isError"], true, "these exchanges have no response");
 }

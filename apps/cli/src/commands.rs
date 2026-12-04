@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use krypton_application::{
-    InterceptMode, Krypton, McpSendPolicy, MessagePart, Redaction, SendRequest, SiteMapEndpoint,
-    SiteMapQuery, default_client_options,
+    DiffKind, DiffSide, InterceptMode, Krypton, McpSendPolicy, MessagePart, Redaction, SendRequest,
+    SiteMapEndpoint, SiteMapQuery, default_client_options,
 };
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery, WsDirection};
 use krypton_http_model::crlf_head;
@@ -15,8 +15,8 @@ use krypton_tls::{CA_CERT_FILE, CA_KEY_FILE, CertificateAuthority, default_ca_di
 
 use crate::output::{audit_line, exchange_line, timestamp};
 use crate::{
-    ActionArg, AddRuleArgs, CaCommand, CaDir, ProxyArgs, ScopeCommand, SendArgs, SettingsCommand,
-    SitemapCommand, TrafficCommand,
+    ActionArg, AddRuleArgs, CaCommand, CaDir, DiffArgs, PartArg, ProxyArgs, ScopeCommand, SendArgs,
+    SettingsCommand, SitemapCommand, TrafficCommand, VarsCommand,
 };
 
 fn open(project: &Path) -> Result<Krypton> {
@@ -420,6 +420,90 @@ fn print_exchange(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<()> {
     Ok(())
 }
 
+pub fn vars(project: &Path, command: VarsCommand) -> Result<()> {
+    let app = open(project)?;
+    match command {
+        VarsCommand::List => {
+            let vars = app.variables(&Actor::Cli)?;
+            if vars.is_empty() {
+                println!("No variables. Add one with `krypton vars set NAME VALUE`.");
+            }
+            for v in vars {
+                println!("{} = {}", v.name, v.value);
+            }
+        }
+        VarsCommand::Set { name, value } => {
+            app.set_variable(&Actor::Cli, &name, &value)?;
+            println!("Set {name}. Use it as {{{{{name}}}}} with `krypton send --vars`.");
+        }
+        VarsCommand::Unset { name } => {
+            app.remove_variable(&Actor::Cli, &name)?;
+            println!("Removed {name}.");
+        }
+    }
+    Ok(())
+}
+
+pub fn diff(project: &Path, args: DiffArgs) -> Result<()> {
+    let app = open(project)?;
+    let part = match args.part {
+        PartArg::Request => MessagePart::Request,
+        PartArg::Response => MessagePart::Response,
+    };
+    let side = |id: &str| -> Result<DiffSide> {
+        Ok(DiffSide {
+            exchange: parse_exchange_id(id)?,
+            part,
+        })
+    };
+    let redaction = if args.reveal {
+        Redaction::Reveal
+    } else {
+        Redaction::Redact
+    };
+    let c = app.compare(
+        &Actor::Cli,
+        side(&args.left)?,
+        side(&args.right)?,
+        redaction,
+    )?;
+    println!("--- {} ({} bytes)", args.left, c.left_size);
+    println!("+++ {} ({} bytes)", args.right, c.right_size);
+    if c.identical {
+        println!("The messages are identical.");
+        return Ok(());
+    }
+    for row in &c.rows {
+        let left = row.left.as_ref().map(|l| l.text.as_str());
+        let right = row.right.as_ref().map(|l| l.text.as_str());
+        match row.kind {
+            DiffKind::Equal => println!("  {}", left.unwrap_or_default()),
+            DiffKind::Removed => println!("- {}", left.unwrap_or_default()),
+            DiffKind::Added => println!("+ {}", right.unwrap_or_default()),
+            DiffKind::Changed => {
+                println!("- {}", left.unwrap_or_default());
+                println!("+ {}", right.unwrap_or_default());
+            }
+        }
+    }
+    println!(
+        "{} changed, {} removed, {} added",
+        plural(c.changed as u64, "line"),
+        plural(c.removed as u64, "line"),
+        plural(c.added as u64, "line")
+    );
+    if c.cut {
+        println!("Only the first MiB of each message was compared.");
+    }
+    if c.redacted_headers > 0 {
+        println!(
+            "{} redacted; use --reveal to compare real values",
+            plural(c.redacted_headers as u64, "header")
+        );
+    }
+    Ok(())
+}
+
 pub fn sitemap(project: &Path, command: SitemapCommand) -> Result<()> {
     let app = open(project)?;
     match command {
@@ -549,9 +633,9 @@ pub fn send(project: &Path, args: SendArgs) -> Result<()> {
     let record = runtime.block_on(app.send_request(
         &Actor::Cli,
         SendRequest {
-            target: args.target,
-            request,
             parent,
+            use_variables: args.vars,
+            ..SendRequest::new(args.target, request)
         },
         &options,
     ))?;
