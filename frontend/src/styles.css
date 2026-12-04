@@ -647,6 +647,55 @@ ul.plain {
   padding: 0;
 }
 
+/* Decoder and Comparer */
+
+.tool-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: calc(100vh - 32px);
+  overflow: auto;
+}
+
+.tool-page > .pane {
+  flex: none;
+}
+
+textarea.tool-input {
+  min-height: 120px;
+  resize: vertical;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 12px;
+  font-size: 12.5px;
+  background: var(--panel);
+}
+
+ol.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ol.steps li {
+  border-bottom: 1px solid var(--line);
+}
+
+.comparer-sides {
+  display: flex;
+  gap: 12px;
+}
+
+.comparer-sides .pane {
+  flex: 1;
+}
+
+.comparer-options textarea.rules {
+  margin: 0 12px 8px;
+  font-size: 12px;
+}
+
 /* Site map */
 
 .tree {

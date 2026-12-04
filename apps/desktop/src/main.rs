@@ -56,6 +56,8 @@ fn main() {
             repeater::compare_exchanges,
             repeater::inspect_message,
             repeater::apply_inspector_edit,
+            repeater::run_decoder,
+            repeater::compare_texts,
             commands::audit_log,
             commands::proxy_status,
             commands::start_proxy,

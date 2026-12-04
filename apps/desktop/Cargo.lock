@@ -1774,6 +1774,7 @@ dependencies = [
  "krypton-scope",
  "krypton-storage",
  "krypton-tls",
+ "regex",
  "serde",
  "serde_json",
  "similar",

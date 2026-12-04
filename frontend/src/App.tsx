@@ -9,6 +9,8 @@ import { SiteMapPage } from "./features/SiteMapPage";
 import { ScopePage } from "./features/ScopePage";
 import { RepeaterPage, type RepeaterSeed } from "./features/RepeaterPage";
 import { AuditPage } from "./features/AuditPage";
+import { DecoderPage } from "./features/DecoderPage";
+import { ComparerPage } from "./features/ComparerPage";
 
 type Page =
   | "dashboard"
@@ -18,6 +20,8 @@ type Page =
   | "sitemap"
   | "scope"
   | "repeater"
+  | "decoder"
+  | "comparer"
   | "audit";
 
 const PAGES: { id: Page; label: string }[] = [
@@ -28,6 +32,8 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "sitemap", label: "Site map" },
   { id: "scope", label: "Scope" },
   { id: "repeater", label: "Repeater" },
+  { id: "decoder", label: "Decoder" },
+  { id: "comparer", label: "Comparer" },
   { id: "audit", label: "Audit log" },
 ];
 
@@ -37,7 +43,7 @@ export function App() {
   const [seed, setSeed] = useState<RepeaterSeed | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Ctrl+1 to Ctrl+8 switch pages.
+  // Ctrl+1 to Ctrl+9 switch to the first nine pages.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.shiftKey) return;
@@ -82,7 +88,7 @@ export function App() {
             key={p.id}
             className={p.id === page ? "nav-item active" : "nav-item"}
             onClick={() => setPage(p.id)}
-            title={`Ctrl+${i + 1}`}
+            title={i < 9 ? `Ctrl+${i + 1}` : undefined}
           >
             {p.label}
           </button>
@@ -108,6 +114,8 @@ export function App() {
         {page === "sitemap" && <SiteMapPage onSendToRepeater={sendToRepeater} />}
         {page === "scope" && <ScopePage />}
         {page === "repeater" && <RepeaterPage seed={seed} />}
+        {page === "decoder" && <DecoderPage />}
+        {page === "comparer" && <ComparerPage />}
         {page === "audit" && <AuditPage />}
       </main>
     </div>

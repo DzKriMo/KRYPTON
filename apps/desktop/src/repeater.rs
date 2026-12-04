@@ -1,9 +1,10 @@
 //! Tauri commands for the Repeater workspace, project variables and
 //! response diff (ADR 0008). Thin wrappers over the application layer.
 
-use krypton_application::codec::{self, Edit, Inspection};
+use krypton_application::codec::{self, Edit, Inspection, Step, transform};
 use krypton_application::{
-    Comparison, DiffSide, MessagePart, NewTab, Redaction, RepeaterWorkspace,
+    CompareOptions, Comparison, DiffSide, MessagePart, NewTab, Redaction, RepeaterWorkspace,
+    compare_content,
 };
 use krypton_domain::{RepeaterCollection, RepeaterTab, Variable};
 use serde::{Deserialize, Serialize};
@@ -260,6 +261,7 @@ pub async fn compare_exchanges(
     right: String,
     part: String,
     reveal: bool,
+    options: Option<CompareOptions>,
     state: State<'_, AppState>,
 ) -> Result<Comparison> {
     // Sent as the application shapes it (snake_case field names).
@@ -281,6 +283,68 @@ pub async fn compare_exchanges(
     };
     state
         .app()?
-        .compare(&ACTOR, side(&left)?, side(&right)?, redaction)
+        .compare(
+            &ACTOR,
+            side(&left)?,
+            side(&right)?,
+            redaction,
+            &options.unwrap_or_default(),
+        )
         .map_err(text)
+}
+
+// Decoder and Comparer -------------------------------------------------------
+
+/// Most bytes of a step's output sent to the window.
+const MAX_DECODED_DISPLAY: usize = 256 * 1024;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecodedStep {
+    /// The output as text. Invalid UTF-8 is replaced, and `binary` says so.
+    pub text: String,
+    /// The output as hex, for binary results.
+    pub hex: Option<String>,
+    pub binary: bool,
+    pub size: usize,
+    pub cut: bool,
+    pub warnings: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// Runs Decoder steps over text. Nothing here touches a project.
+#[tauri::command]
+pub async fn run_decoder(input: String, steps: Vec<Step>) -> Vec<DecodedStep> {
+    transform::run(input.as_bytes(), &steps)
+        .into_iter()
+        .map(|r| {
+            let shown = &r.output[..r.output.len().min(MAX_DECODED_DISPLAY)];
+            let binary = std::str::from_utf8(shown).is_err();
+            DecodedStep {
+                text: String::from_utf8_lossy(shown).into_owned(),
+                hex: binary.then(|| {
+                    shown
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                }),
+                binary,
+                size: r.output.len(),
+                cut: r.output.len() > MAX_DECODED_DISPLAY,
+                warnings: r.warnings,
+                error: r.error,
+            }
+        })
+        .collect()
+}
+
+/// Compares two pieces of text typed or pasted into the Comparer.
+#[tauri::command]
+pub async fn compare_texts(
+    left: String,
+    right: String,
+    options: CompareOptions,
+) -> Result<Comparison> {
+    compare_content(left.as_bytes(), right.as_bytes(), &options).map_err(text)
 }

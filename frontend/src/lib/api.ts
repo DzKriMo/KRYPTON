@@ -146,8 +146,54 @@ export interface DiffRow {
   right: DiffLine | null;
 }
 
+export type CompareMode = "text" | "bytes" | "json";
+
+export interface JsonDifference {
+  path: string;
+  change: "added" | "removed" | "type_changed" | "value_changed";
+  left: unknown;
+  right: unknown;
+}
+
+/** Field names follow the application layer (snake_case). */
+export interface CompareOptions {
+  mode: CompareMode;
+  ignore_case: boolean;
+  ignore_whitespace: boolean;
+  ignore_patterns: string[];
+  json: { ignore_values: boolean; ignore_paths: string[] };
+}
+
+export type Transform =
+  | "url"
+  | "base64"
+  | "base64url"
+  | "hex"
+  | "html"
+  | "unicode"
+  | "gzip"
+  | "deflate"
+  | "jwt";
+
+export interface DecoderStep {
+  transform: Transform;
+  direction: "encode" | "decode";
+}
+
+export interface DecodedStep {
+  text: string;
+  hex: string | null;
+  binary: boolean;
+  size: number;
+  cut: boolean;
+  warnings: string[];
+  error: string | null;
+}
+
 /** Field names follow the application layer (snake_case). */
 export interface Comparison {
+  mode: CompareMode;
+  json: JsonDifference[];
   rows: DiffRow[];
   identical: boolean;
   removed: number;
@@ -337,8 +383,17 @@ export const api = {
   applyInspectorEdit: (text: string, edit: InspectorEdit, updateLength: boolean) =>
     invoke<string>("apply_inspector_edit", { text, edit, updateLength }),
 
-  compareExchanges: (left: string, right: string, part: "request" | "response", reveal: boolean) =>
-    invoke<Comparison>("compare_exchanges", { left, right, part, reveal }),
+  compareExchanges: (
+    left: string,
+    right: string,
+    part: "request" | "response",
+    reveal: boolean,
+    options: CompareOptions | null = null,
+  ) => invoke<Comparison>("compare_exchanges", { left, right, part, reveal, options }),
+  compareTexts: (left: string, right: string, options: CompareOptions) =>
+    invoke<Comparison>("compare_texts", { left, right, options }),
+  runDecoder: (input: string, steps: DecoderStep[]) =>
+    invoke<DecodedStep[]>("run_decoder", { input, steps }),
   replay: (id: string) => invoke<ExchangeDetail>("replay", { id }),
 
   auditLog: (limit: number) => invoke<AuditEntry[]>("audit_log", { limit }),
