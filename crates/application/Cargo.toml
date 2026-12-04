@@ -1,0 +1,25 @@
+[package]
+name = "krypton-application"
+description = "Application services shared by every KRYPTON client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+krypton-domain.workspace = true
+krypton-http-model.workspace = true
+krypton-proxy.workspace = true
+krypton-scope.workspace = true
+krypton-storage.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

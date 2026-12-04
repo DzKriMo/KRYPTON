@@ -300,6 +300,19 @@ version = "0.1.0"
 [[package]]
 name = "krypton-application"
 version = "0.1.0"
+dependencies = [
+ "krypton-domain",
+ "krypton-http-model",
+ "krypton-proxy",
+ "krypton-scope",
+ "krypton-storage",
+ "serde",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tracing",
+ "uuid",
+]
 
 [[package]]
 name = "krypton-domain"

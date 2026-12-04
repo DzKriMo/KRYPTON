@@ -1,0 +1,79 @@
+use std::sync::Arc;
+
+use krypton_domain::{ExchangeId, ExchangeRecord, Source};
+use krypton_proxy::{CaptureSink, CapturedExchange};
+use krypton_storage::{Store, StoreError};
+use tracing::{debug, error};
+
+/// Stores proxy captures, marking each one in or out of scope using the
+/// policy that is current when the exchange finishes.
+pub struct ProxyRecorder {
+    store: Arc<Store>,
+}
+
+impl ProxyRecorder {
+    pub fn new(store: Arc<Store>) -> Self {
+        Self { store }
+    }
+
+    fn store_exchange(&self, ex: CapturedExchange) -> Result<ExchangeRecord, StoreError> {
+        // A tunnel target is a bare authority; treat it as HTTPS, which is
+        // what CONNECT is used for in practice.
+        let scope_url = if ex.tunnel {
+            format!("https://{}:{}/", ex.host, ex.port)
+        } else {
+            ex.target.clone()
+        };
+        let in_scope = self
+            .store
+            .scope_policy()?
+            .evaluate_url(&scope_url)
+            .is_ok_and(|d| d.is_in_scope());
+
+        let request_blob = self.store.put_blob(&ex.request.bytes)?;
+        let response_blob = ex
+            .response
+            .as_ref()
+            .map(|r| self.store.put_blob(&r.bytes))
+            .transpose()?;
+
+        let record = ExchangeRecord {
+            id: ExchangeId::new(),
+            source: Source::Proxy,
+            method: ex.method,
+            url: ex.target,
+            host: ex.host,
+            port: ex.port,
+            protocol: ex.protocol,
+            request_blob,
+            request_size: ex.request.total_len,
+            request_truncated: ex.request.truncated,
+            response_blob,
+            response_size: ex.response.as_ref().map(|r| r.total_len),
+            response_truncated: ex.response.as_ref().is_some_and(|r| r.truncated),
+            status_code: ex.status,
+            started_at: ex.started_at,
+            duration_ms: Some(u64::try_from(ex.duration.as_millis()).unwrap_or(u64::MAX)),
+            in_scope,
+            error: ex.error,
+        };
+        self.store.insert_exchange(&record)?;
+        Ok(record)
+    }
+}
+
+impl CaptureSink for ProxyRecorder {
+    fn record(&self, exchange: CapturedExchange) {
+        match self.store_exchange(exchange) {
+            Ok(r) => debug!(
+                id = %r.id,
+                method = %r.method,
+                url = %r.url,
+                status = ?r.status_code,
+                in_scope = r.in_scope,
+                "captured"
+            ),
+            Err(e) => error!("could not store captured exchange: {e}"),
+        }
+    }
+}
