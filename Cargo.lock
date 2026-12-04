@@ -689,6 +689,7 @@ dependencies = [
  "dirs",
  "krypton-application",
  "krypton-domain",
+ "krypton-http-model",
  "krypton-mcp-server",
  "krypton-proxy",
  "krypton-scope",
@@ -745,12 +746,14 @@ dependencies = [
  "base64 0.23.1",
  "krypton-application",
  "krypton-domain",
+ "krypton-http-model",
  "krypton-proxy",
  "krypton-scope",
  "serde",
  "serde_json",
  "tempfile",
  "time",
+ "tokio",
  "tracing",
 ]
 

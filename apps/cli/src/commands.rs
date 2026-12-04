@@ -3,14 +3,21 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use krypton_application::{InterceptMode, Krypton, MessagePart, Redaction};
+use krypton_application::{
+    InterceptMode, Krypton, McpSendPolicy, MessagePart, Redaction, SendRequest,
+    default_client_options,
+};
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery};
+use krypton_http_model::crlf_head;
 use krypton_proxy::{Interceptor, Proxy, ProxyConfig};
 use krypton_scope::{HostMatcher, PathPrefix, RuleAction, Scheme, ScopeRule, Verdict};
 use krypton_tls::{CA_CERT_FILE, CA_KEY_FILE, CertificateAuthority};
 
 use crate::output::{audit_line, exchange_line, timestamp};
-use crate::{ActionArg, AddRuleArgs, CaCommand, CaDir, ProxyArgs, ScopeCommand, TrafficCommand};
+use crate::{
+    ActionArg, AddRuleArgs, CaCommand, CaDir, ProxyArgs, ScopeCommand, SendArgs, SettingsCommand,
+    TrafficCommand,
+};
 
 fn open(project: &Path) -> Result<Krypton> {
     Krypton::open(project).with_context(|| {
@@ -275,48 +282,122 @@ pub fn traffic(project: &Path, command: TrafficCommand) -> Result<()> {
             }
         }
         TrafficCommand::Show { id, reveal } => {
-            let id = ExchangeId::from_str(&id)
-                .with_context(|| format!("`{id}` is not a valid exchange id"))?;
-            let record = app.exchange(id)?;
-            let redaction = if reveal {
-                Redaction::Reveal
-            } else {
-                Redaction::Redact
-            };
-            println!("{}", exchange_line(&record));
-            println!(
-                "Scope: {}",
-                if record.in_scope {
-                    "in scope"
-                } else {
-                    "out of scope"
+            let id = parse_exchange_id(&id)?;
+            print_exchange(&app, id, reveal)?;
+        }
+    }
+    Ok(())
+}
+
+fn parse_exchange_id(text: &str) -> Result<ExchangeId> {
+    ExchangeId::from_str(text).with_context(|| format!("`{text}` is not a valid exchange id"))
+}
+
+/// Prints an exchange's metadata and both messages, redacting credential
+/// headers unless `reveal` is set.
+fn print_exchange(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<()> {
+    let record = app.exchange(id)?;
+    let redaction = if reveal {
+        Redaction::Reveal
+    } else {
+        Redaction::Redact
+    };
+    println!("{}", exchange_line(&record));
+    println!(
+        "Source: {}, {}",
+        record.source,
+        if record.in_scope {
+            "in scope"
+        } else {
+            "out of scope"
+        }
+    );
+    if let Some(parent) = record.parent {
+        println!("Derived from: {parent}");
+    }
+    if let Some(ms) = record.duration_ms {
+        println!("Duration: {ms} ms");
+    }
+    for part in [MessagePart::Request, MessagePart::Response] {
+        let label = match part {
+            MessagePart::Request => "request",
+            MessagePart::Response => "response",
+        };
+        println!();
+        match app.message(&Actor::Cli, id, part, redaction)? {
+            None => println!("--- no {label} recorded ---"),
+            Some(view) => {
+                let mut heading = format!("--- {label}, {} bytes", view.total_len);
+                if view.truncated {
+                    heading.push_str(&format!(", first {} stored", view.bytes.len()));
                 }
-            );
-            if let Some(ms) = record.duration_ms {
-                println!("Duration: {ms} ms");
+                if view.redacted_headers > 0 {
+                    heading.push_str(&format!(
+                        ", {} header(s) redacted, use --reveal to show",
+                        view.redacted_headers
+                    ));
+                }
+                println!("{heading} ---");
+                println!("{}", String::from_utf8_lossy(&view.bytes));
             }
-            for part in [MessagePart::Request, MessagePart::Response] {
-                let label = match part {
-                    MessagePart::Request => "request",
-                    MessagePart::Response => "response",
-                };
-                println!();
-                match app.message(&Actor::Cli, id, part, redaction)? {
-                    None => println!("--- no {label} recorded ---"),
-                    Some(view) => {
-                        let mut heading = format!("--- {label}, {} bytes", view.total_len);
-                        if view.truncated {
-                            heading.push_str(&format!(", first {} stored", view.bytes.len()));
-                        }
-                        if view.redacted_headers > 0 {
-                            heading.push_str(&format!(
-                                ", {} header(s) redacted, use --reveal to show",
-                                view.redacted_headers
-                            ));
-                        }
-                        println!("{heading} ---");
-                        println!("{}", String::from_utf8_lossy(&view.bytes));
-                    }
+        }
+    }
+    Ok(())
+}
+
+pub fn send(project: &Path, args: SendArgs) -> Result<()> {
+    let app = open(project)?;
+    let mut request = match &args.file {
+        Some(file) => {
+            std::fs::read(file).with_context(|| format!("could not read {}", file.display()))?
+        }
+        None => {
+            let mut buf = Vec::new();
+            std::io::Read::read_to_end(&mut std::io::stdin(), &mut buf)?;
+            buf
+        }
+    };
+    if !args.raw {
+        request = crlf_head(&request);
+    }
+    let parent = args.parent.as_deref().map(parse_exchange_id).transpose()?;
+    let options = default_client_options()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let record = runtime.block_on(app.send_request(
+        &Actor::Cli,
+        SendRequest {
+            target: args.target,
+            request,
+            parent,
+        },
+        &options,
+    ))?;
+    print_exchange(&app, record.id, args.reveal)
+}
+
+pub fn replay(project: &Path, id: &str, reveal: bool) -> Result<()> {
+    let app = open(project)?;
+    let id = parse_exchange_id(id)?;
+    let options = default_client_options()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let record = runtime.block_on(app.replay(&Actor::Cli, id, &options))?;
+    print_exchange(&app, record.id, reveal)
+}
+
+pub fn settings(project: &Path, command: SettingsCommand) -> Result<()> {
+    let app = open(project)?;
+    match command {
+        SettingsCommand::Show => {
+            println!("mcp-send  {}", app.mcp_send_policy()?);
+        }
+        SettingsCommand::McpSend { policy } => {
+            let policy: McpSendPolicy = policy.parse().map_err(anyhow::Error::msg)?;
+            app.set_mcp_send_policy(&Actor::Cli, policy)?;
+            match policy {
+                McpSendPolicy::Off => println!("MCP clients can no longer send requests."),
+                McpSendPolicy::InScope => {
+                    println!("MCP clients may now send requests to in-scope targets.");
+                    println!("Every send is scope-checked, limited per session and audited.");
                 }
             }
         }

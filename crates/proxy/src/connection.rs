@@ -103,7 +103,8 @@ impl Destination {
     /// For ordinary proxy requests in absolute form.
     fn from_absolute(target: &str) -> Result<Self, String> {
         let not_proxy = || {
-            "expected an absolute http:// URL; configure KRYPTON as an HTTP proxy              (HTTPS goes through CONNECT)"
+            "expected an absolute http:// URL; configure KRYPTON as an HTTP proxy \
+             (HTTPS goes through CONNECT)"
                 .to_string()
         };
         let (https, authority, origin_form) = split_absolute(target).ok_or_else(not_proxy)?;

@@ -17,6 +17,7 @@ clap.workspace = true
 dirs.workspace = true
 krypton-application.workspace = true
 krypton-domain.workspace = true
+krypton-http-model.workspace = true
 krypton-mcp-server.workspace = true
 krypton-proxy.workspace = true
 krypton-scope.workspace = true

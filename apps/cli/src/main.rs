@@ -54,6 +54,18 @@ enum Command {
     /// Browse captured traffic.
     #[command(subcommand)]
     Traffic(TrafficCommand),
+    /// Send a request (Repeater). The target must be in scope.
+    Send(SendArgs),
+    /// Send a captured request again, unchanged, to the same origin.
+    Replay {
+        id: String,
+        /// Show credential headers instead of redacting them. Audited.
+        #[arg(long)]
+        reveal: bool,
+    },
+    /// Show or change project settings.
+    #[command(subcommand)]
+    Settings(SettingsCommand),
     /// Show the audit log, newest first.
     Audit {
         #[arg(long, default_value_t = 50)]
@@ -165,6 +177,34 @@ enum CaCommand {
     Regenerate(CaDir),
 }
 
+#[derive(Args)]
+struct SendArgs {
+    /// Where to send it: scheme://host[:port], no path.
+    #[arg(long)]
+    target: String,
+    /// File holding the raw request. Reads stdin when omitted.
+    #[arg(long, short = 'f')]
+    file: Option<PathBuf>,
+    /// Send the bytes exactly as given. By default bare LF line endings in
+    /// the head are turned into CRLF, which servers expect.
+    #[arg(long)]
+    raw: bool,
+    /// Exchange this request was derived from, to link them in history.
+    #[arg(long, value_name = "ID")]
+    parent: Option<String>,
+    /// Show credential headers instead of redacting them. Audited.
+    #[arg(long)]
+    reveal: bool,
+}
+
+#[derive(Subcommand)]
+enum SettingsCommand {
+    /// Show current settings.
+    Show,
+    /// Whether MCP clients may send requests: `off` (default) or `in-scope`.
+    McpSend { policy: String },
+}
+
 #[derive(Subcommand)]
 enum TrafficCommand {
     /// List captured exchanges, newest first.
@@ -233,6 +273,9 @@ fn main() -> anyhow::Result<()> {
         Command::Proxy(args) => commands::proxy(&cli.project, args),
         Command::Ca(cmd) => commands::ca(cmd),
         Command::Traffic(cmd) => commands::traffic(&cli.project, cmd),
+        Command::Send(args) => commands::send(&cli.project, args),
+        Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),
+        Command::Settings(cmd) => commands::settings(&cli.project, cmd),
         Command::Audit { limit } => commands::audit(&cli.project, limit),
         Command::Mcp(McpCommand::Serve { transport }) => match transport {
             Transport::Stdio => commands::mcp_stdio(&cli.project),
