@@ -79,6 +79,22 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE exchanges ADD COLUMN original_request_blob TEXT;
     ALTER TABLE exchanges ADD COLUMN original_request_size INTEGER;
     "#,
+    // Version 4: WebSocket messages, stored against their handshake.
+    r#"
+    CREATE TABLE ws_messages (
+        exchange_id  TEXT    NOT NULL,
+        seq          INTEGER NOT NULL,
+        direction    TEXT    NOT NULL,
+        opcode       INTEGER NOT NULL,
+        payload      BLOB    NOT NULL,
+        size         INTEGER NOT NULL,
+        truncated    INTEGER NOT NULL,
+        compressed   INTEGER NOT NULL,
+        injected     INTEGER NOT NULL,
+        at_ms        INTEGER NOT NULL,
+        PRIMARY KEY (exchange_id, seq)
+    );
+    "#,
 ];
 
 /// The schema version this build writes.

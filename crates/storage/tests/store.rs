@@ -50,7 +50,7 @@ fn create_open_and_refuse_overwrite() {
     let (dir, store) = project();
     let info = store.project().expect("project");
     assert_eq!(info.name, "test");
-    assert_eq!(info.schema_version, 3);
+    assert_eq!(info.schema_version, 4);
     drop(store);
 
     let reopened = Store::open(dir.path()).expect("open");
@@ -222,5 +222,58 @@ fn parent_links_and_settings_persist() {
     assert_eq!(
         store.setting("mcp.send").expect("get").as_deref(),
         Some("off")
+    );
+}
+
+#[test]
+fn websocket_messages_round_trip_in_order() {
+    use krypton_domain::{WsDirection, WsMessage};
+
+    let (_dir, store) = project();
+    let handshake = record(&store, "http://a.test/ws", "a.test", 101, true);
+    store.insert_exchange(&handshake).expect("insert");
+    let at = now_ms();
+    let message = |seq: u64, direction, payload: &[u8]| WsMessage {
+        exchange: handshake.id,
+        seq,
+        direction,
+        opcode: 1,
+        payload: payload.to_vec(),
+        size: payload.len() as u64,
+        truncated: false,
+        compressed: false,
+        injected: seq == 2,
+        at,
+    };
+    // Inserted out of order; read back by sequence.
+    store
+        .insert_ws_message(&message(1, WsDirection::ServerToClient, b"pong"))
+        .expect("insert");
+    store
+        .insert_ws_message(&message(0, WsDirection::ClientToServer, b"ping"))
+        .expect("insert");
+    store
+        .insert_ws_message(&message(
+            2,
+            WsDirection::ClientToServer,
+            &[0, 159, 146, 150],
+        ))
+        .expect("insert");
+
+    let all = store.ws_messages(handshake.id, 10, 0).expect("read");
+    assert_eq!(all.iter().map(|m| m.seq).collect::<Vec<_>>(), vec![0, 1, 2]);
+    assert_eq!(all[1], message(1, WsDirection::ServerToClient, b"pong"));
+    assert!(all[2].injected);
+    assert_eq!(store.ws_message_count(handshake.id).expect("count"), 3);
+    assert_eq!(
+        store.ws_messages(handshake.id, 1, 2).expect("page").len(),
+        1
+    );
+
+    // The same sequence number twice is refused.
+    assert!(
+        store
+            .insert_ws_message(&message(0, WsDirection::ClientToServer, b"again"))
+            .is_err()
     );
 }

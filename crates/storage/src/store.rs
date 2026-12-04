@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use krypton_domain::{
     AuditEvent, AuditId, AuditOutcome, BlobId, ExchangeId, ExchangeRecord, ProjectId, ProjectInfo,
-    TrafficQuery,
+    TrafficQuery, WsDirection, WsMessage,
 };
 use krypton_scope::{ScopePolicy, ScopeRule};
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
@@ -281,6 +281,93 @@ impl Store {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         Ok((to_u64(total)?, to_u64(in_scope)?))
+    }
+
+    // WebSocket messages --------------------------------------------------
+
+    pub fn insert_ws_message(&self, message: &WsMessage) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO ws_messages (exchange_id, seq, direction, opcode, payload, size,
+                truncated, compressed, injected, at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                message.exchange.to_string(),
+                to_i64(message.seq)?,
+                message.direction.as_str(),
+                message.opcode,
+                message.payload,
+                to_i64(message.size)?,
+                message.truncated,
+                message.compressed,
+                message.injected,
+                to_ms(message.at),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Messages of one connection in order.
+    pub fn ws_messages(
+        &self,
+        exchange: ExchangeId,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<WsMessage>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT seq, direction, opcode, payload, size, truncated, compressed, injected, at_ms
+             FROM ws_messages WHERE exchange_id = ?1 ORDER BY seq LIMIT ?2 OFFSET ?3",
+        )?;
+        let rows = stmt
+            .query_map(params![exchange.to_string(), limit, offset], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, u8>(2)?,
+                    r.get::<_, Vec<u8>>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, bool>(5)?,
+                    r.get::<_, bool>(6)?,
+                    r.get::<_, bool>(7)?,
+                    r.get::<_, i64>(8)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(
+                |(seq, direction, opcode, payload, size, truncated, compressed, injected, at)| {
+                    Ok(WsMessage {
+                        exchange,
+                        seq: to_u64(seq)?,
+                        direction: match direction.as_str() {
+                            "client_to_server" => WsDirection::ClientToServer,
+                            "server_to_client" => WsDirection::ServerToClient,
+                            other => {
+                                return Err(StoreError::Corrupt(format!(
+                                    "WebSocket direction `{other}`"
+                                )));
+                            }
+                        },
+                        opcode,
+                        payload,
+                        size: to_u64(size)?,
+                        truncated,
+                        compressed,
+                        injected,
+                        at: from_ms(at)?,
+                    })
+                },
+            )
+            .collect()
+    }
+
+    pub fn ws_message_count(&self, exchange: ExchangeId) -> Result<u64> {
+        let count: i64 = self.lock().query_row(
+            "SELECT COUNT(*) FROM ws_messages WHERE exchange_id = ?1",
+            params![exchange.to_string()],
+            |r| r.get(0),
+        )?;
+        to_u64(count)
     }
 
     // Settings ------------------------------------------------------------
