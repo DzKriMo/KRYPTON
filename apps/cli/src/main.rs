@@ -216,6 +216,14 @@ enum TrafficCommand {
         #[arg(long)]
         reveal: bool,
     },
+    /// Show the messages of a WebSocket connection, given its handshake.
+    Ws {
+        id: String,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+    },
 }
 
 #[derive(Args)]

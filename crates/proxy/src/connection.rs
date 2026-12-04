@@ -7,17 +7,20 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use krypton_http_model::{Framing, RequestHead, parse_request_head, parse_response_head};
+use krypton_http_model::{
+    Framing, RequestHead, is_websocket_upgrade, parse_request_head, parse_response_head,
+    remove_header,
+};
 use krypton_tls::rustls::pki_types::ServerName;
 use krypton_tls::rustls::server::Acceptor;
 use time::OffsetDateTime;
-use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio_rustls::LazyConfigAcceptor;
 use tracing::debug;
+use uuid::Uuid;
 
 use crate::capture::{Capture, CapturedExchange};
-use crate::h2relay;
 use crate::hold::{HoldController, MAX_HOLD_BYTES, Released};
 use crate::io::{read_head, relay_body, send_error, timed};
 use crate::origin::{
@@ -25,8 +28,12 @@ use crate::origin::{
 };
 use crate::stream::{BoxStream, Prefixed};
 use crate::{Context, Intercept};
+use crate::{h2relay, ws};
 
 type Conn = BufReader<BoxStream>;
+
+/// First byte of a TLS handshake record.
+const TLS_HANDSHAKE: u8 = 0x16;
 
 const ESTABLISHED: &[u8] = b"HTTP/1.1 200 Connection Established\r\n\r\n";
 
@@ -35,7 +42,8 @@ enum Mode {
     /// Ordinary proxy use: requests carry absolute `http://` URLs.
     Proxy,
     /// Inside an intercepted CONNECT tunnel: requests carry origin-form
-    /// targets for one fixed HTTPS server.
+    /// targets for one fixed server, reached over TLS or, when the client
+    /// sent plain HTTP into the tunnel, without it.
     Intercepted(Arc<Origin>),
 }
 
@@ -136,7 +144,11 @@ impl Destination {
                 "expected an origin-form request target inside the tunnel, got `{target}`"
             ));
         }
-        let port = if origin.port == 443 {
+        let (scheme, default_port) = match origin.tls {
+            Some(_) => ("https", 443),
+            None => ("http", 80),
+        };
+        let port = if origin.port == default_port {
             String::new()
         } else {
             format!(":{}", origin.port)
@@ -145,7 +157,7 @@ impl Destination {
         Ok(Self {
             origin: Arc::clone(origin),
             origin_form: target.to_string(),
-            url: format!("https://{}{port}{path}", origin.host),
+            url: format!("{scheme}://{}{port}{path}", origin.host),
         })
     }
 }
@@ -190,6 +202,7 @@ async fn forward(
     destination: Destination,
     context: &Context,
 ) -> bool {
+    let id = Uuid::new_v4();
     let started_at = OffsetDateTime::now_utc();
     let clock = Instant::now();
 
@@ -225,6 +238,7 @@ async fn forward(
     record(
         context,
         CapturedExchange {
+            id,
             started_at,
             duration: clock.elapsed(),
             method: head.method.clone(),
@@ -243,11 +257,31 @@ async fn forward(
     .await;
 
     if let Some(mut upstream) = upgraded {
-        if let Err(e) = tokio::io::copy_bidirectional(client, &mut upstream).await {
+        if is_websocket_upgrade(&head) {
+            ws::relay(client, upstream, id, context).await;
+        } else if let Err(e) = tokio::io::copy_bidirectional(client, &mut upstream).await {
             debug!("upgraded connection ended: {e}");
         }
     }
     keep_alive
+}
+
+/// The head to send upstream: the request target in origin form and, for
+/// WebSocket upgrades, without `Sec-WebSocket-Extensions`, so the server
+/// does not compress messages (ADR 0006). The flag says whether anything
+/// besides the target changed, in which case the client's original is kept.
+fn upstream_head(
+    head: &RequestHead,
+    head_bytes: &[u8],
+    destination: &Destination,
+) -> (Vec<u8>, bool) {
+    let rewritten = rewrite_target(head_bytes, &destination.origin_form);
+    if is_websocket_upgrade(head) {
+        if let Some(stripped) = remove_header(&rewritten, "sec-websocket-extensions") {
+            return (stripped, true);
+        }
+    }
+    (rewritten, false)
 }
 
 /// What has been seen of one exchange so far.
@@ -295,7 +329,7 @@ async fn hold_request(
     )
     .await
     .map_err(|e| Failure::reply(400, format!("reading the request body failed: {e}")))?;
-    let mut outgoing = rewrite_target(head_bytes, &destination.origin_form);
+    let (mut outgoing, changed_by_proxy) = upstream_head(head, head_bytes, destination);
     outgoing.extend_from_slice(&body);
 
     if outgoing.len() > MAX_HOLD_BYTES {
@@ -311,7 +345,7 @@ async fn hold_request(
         .await
     {
         Released::Forward(bytes) => {
-            if bytes != outgoing {
+            if bytes != outgoing || changed_by_proxy {
                 let mut sent = Capture::new(context.config.max_capture_bytes);
                 sent.push(&bytes);
                 recording.original = Some(std::mem::replace(&mut recording.request, sent));
@@ -387,9 +421,15 @@ async fn exchange(
             .await
             .map_err(upstream_error)?,
         None => {
+            let (head_out, changed_by_proxy) = upstream_head(head, head_bytes, destination);
+            if changed_by_proxy {
+                let mut sent = Capture::new(config.max_capture_bytes);
+                sent.push(&head_out);
+                recording.original = Some(std::mem::replace(&mut recording.request, sent));
+            }
             upstream
                 .get_mut()
-                .write_all(&rewrite_target(head_bytes, &destination.origin_form))
+                .write_all(&head_out)
                 .await
                 .map_err(upstream_error)?;
             relay_body(
@@ -502,6 +542,7 @@ impl Tunnel {
         record(
             context,
             CapturedExchange {
+                id: Uuid::new_v4(),
                 started_at: self.started_at,
                 duration: self.clock.elapsed(),
                 method: self.head.method.clone(),
@@ -551,7 +592,9 @@ async fn blind_tunnel(mut client: Conn, tunnel: Tunnel, addr: ConnectAddr, conte
 }
 
 /// Terminates the client's TLS with a certificate from the KRYPTON CA and
-/// relays the requests inside to the real server over verified TLS.
+/// relays the requests inside to the real server over verified TLS. When
+/// the client sends plain HTTP into the tunnel instead, the requests are
+/// relayed and recorded without TLS on either side.
 ///
 /// The client's first TLS message is read before choosing how to answer.
 /// If the client offers HTTP/2, the real server is contacted first, and
@@ -574,6 +617,30 @@ async fn intercept_tunnel(
         return;
     }
     let idle = context.config.idle_timeout;
+
+    // A TLS connection starts with a handshake record (0x16). Anything else
+    // is plain HTTP sent through the tunnel, which is how browsers and
+    // most libraries reach `ws://` servers through a proxy.
+    let first = match timed(idle, client.fill_buf()).await {
+        Ok([]) => return,
+        Ok(bytes) => bytes[0],
+        Err(e) => {
+            let message = format!("client sent nothing into the tunnel: {e}");
+            tunnel.record(context, Some(200), Some(message)).await;
+            return;
+        }
+    };
+    if first != TLS_HANDSHAKE {
+        let origin = Arc::new(Origin {
+            host: tunnel.host,
+            port: tunnel.port,
+            addr,
+            tls: None,
+        });
+        Box::pin(session(client, Mode::Intercepted(origin), context)).await;
+        return;
+    }
+
     let buffered = client.buffer().to_vec();
     let raw = Prefixed::new(buffered, client.into_inner());
     let start = match timed(idle, LazyConfigAcceptor::new(Acceptor::default(), raw)).await {
@@ -705,30 +772,46 @@ mod tests {
         assert!(Destination::from_absolute("http:///nohost").is_err());
     }
 
-    #[test]
-    fn intercepted_targets_build_https_urls() {
-        let (host, port, addr) = parse_authority("shop.test:443", None).expect("authority");
-        let origin = Arc::new(Origin {
+    fn tunnel_origin(authority: &str, tls: bool) -> Arc<Origin> {
+        let (host, port, addr) = parse_authority(authority, None).expect("authority");
+        let tls = tls.then(|| {
+            let name = ServerName::try_from(host.clone()).expect("name");
+            (name, krypton_tls::client_config().expect("config"))
+        });
+        Arc::new(Origin {
             host,
             port,
             addr,
-            tls: None,
-        });
+            tls,
+        })
+    }
+
+    #[test]
+    fn intercepted_targets_build_https_urls() {
+        let origin = tunnel_origin("shop.test:443", true);
         let d = Destination::within(&origin, "/cart?x=1").expect("valid");
         assert_eq!(d.url, "https://shop.test/cart?x=1");
         assert_eq!(d.origin_form, "/cart?x=1");
         assert!(Destination::within(&origin, "http://other.test/").is_err());
 
-        let (host, port, addr) = parse_authority("shop.test:8443", None).expect("authority");
-        let origin = Arc::new(Origin {
-            host,
-            port,
-            addr,
-            tls: None,
-        });
+        let origin = tunnel_origin("shop.test:8443", true);
         assert_eq!(
             Destination::within(&origin, "/").expect("valid").url,
             "https://shop.test:8443/"
+        );
+    }
+
+    #[test]
+    fn plain_http_in_tunnels_builds_http_urls() {
+        let origin = tunnel_origin("chat.test:80", false);
+        assert_eq!(
+            Destination::within(&origin, "/live").expect("valid").url,
+            "http://chat.test/live"
+        );
+        let origin = tunnel_origin("chat.test:443", false);
+        assert_eq!(
+            Destination::within(&origin, "/live").expect("valid").url,
+            "http://chat.test:443/live"
         );
     }
 }

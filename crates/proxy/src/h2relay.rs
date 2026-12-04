@@ -173,6 +173,7 @@ async fn relay_stream(
     record(
         &context,
         CapturedExchange {
+            id: uuid::Uuid::new_v4(),
             started_at,
             duration: clock.elapsed(),
             method: parts.method.to_string(),

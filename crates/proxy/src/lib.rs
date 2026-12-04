@@ -24,6 +24,7 @@ mod hold;
 mod io;
 mod origin;
 mod stream;
+mod ws;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -34,11 +35,12 @@ use tokio::net::TcpListener;
 use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 
-pub use capture::{CaptureSink, CapturedExchange, CapturedMessage};
+pub use capture::{CaptureSink, CapturedExchange, CapturedMessage, CapturedWsMessage, WsDirection};
 pub use hold::{
     DEFAULT_HOLD_TIMEOUT, HeldRequest, HoldController, HoldDecision, HoldPolicy, MAX_HOLD_BYTES,
 };
 pub use krypton_tls::Interceptor;
+pub use ws::{MAX_RECORDED_PAYLOAD, WebSocketRegistry};
 
 /// Decides which CONNECT tunnels are intercepted. Hosts it rejects get a
 /// blind tunnel.
@@ -85,6 +87,7 @@ pub(crate) struct Context {
     pub sink: Arc<dyn CaptureSink>,
     pub intercept: Option<Intercept>,
     pub holds: Option<HoldController>,
+    pub websockets: WebSocketRegistry,
 }
 
 pub struct Proxy {
@@ -102,6 +105,7 @@ impl Proxy {
                 sink,
                 intercept: None,
                 holds: None,
+                websockets: WebSocketRegistry::default(),
             },
         })
     }
@@ -125,6 +129,12 @@ impl Proxy {
             policy,
         });
         self
+    }
+
+    /// Open WebSocket connections, for sending messages into them. Take a
+    /// copy before calling [`Proxy::run`].
+    pub fn websockets(&self) -> WebSocketRegistry {
+        self.context.websockets.clone()
     }
 
     pub fn local_addr(&self) -> std::io::Result<SocketAddr> {

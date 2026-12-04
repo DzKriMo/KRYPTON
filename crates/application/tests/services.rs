@@ -23,6 +23,7 @@ fn message(bytes: &[u8]) -> CapturedMessage {
 
 fn captured(url: &str, host: &str) -> CapturedExchange {
     CapturedExchange {
+        id: uuid::Uuid::new_v4(),
         started_at: OffsetDateTime::now_utc(),
         duration: Duration::from_millis(12),
         method: "GET".into(),

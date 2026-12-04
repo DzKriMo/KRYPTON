@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
-use krypton_domain::{ExchangeId, ExchangeRecord, Source};
-use krypton_proxy::{CaptureSink, CapturedExchange};
+use krypton_domain::{ExchangeId, ExchangeRecord, Source, WsDirection, WsMessage};
+use krypton_proxy::{
+    CaptureSink, CapturedExchange, CapturedWsMessage, WsDirection as ProxyDirection,
+};
 use krypton_storage::{Store, StoreError};
 use tracing::{debug, error};
 
@@ -43,7 +45,7 @@ impl ProxyRecorder {
             .transpose()?;
 
         let record = ExchangeRecord {
-            id: ExchangeId::new(),
+            id: ExchangeId::from_uuid(ex.id),
             source: Source::Proxy,
             method: ex.method,
             url: ex.target,
@@ -71,6 +73,27 @@ impl ProxyRecorder {
 }
 
 impl CaptureSink for ProxyRecorder {
+    fn record_ws(&self, message: CapturedWsMessage) {
+        let message = WsMessage {
+            exchange: ExchangeId::from_uuid(message.exchange),
+            seq: message.seq,
+            direction: match message.direction {
+                ProxyDirection::ClientToServer => WsDirection::ClientToServer,
+                ProxyDirection::ServerToClient => WsDirection::ServerToClient,
+            },
+            opcode: message.opcode,
+            payload: message.payload,
+            size: message.size,
+            truncated: message.truncated,
+            compressed: message.compressed,
+            injected: message.injected,
+            at: message.at,
+        };
+        if let Err(e) = self.store.insert_ws_message(&message) {
+            error!("could not store WebSocket message: {e}");
+        }
+    }
+
     fn record(&self, exchange: CapturedExchange) {
         match self.store_exchange(exchange) {
             Ok(r) => debug!(

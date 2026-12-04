@@ -150,6 +150,7 @@ async fn replays_send_the_stored_bytes_and_link_back() {
         "GET http://127.0.0.1:{port}/cart HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: s=1\r\n\r\n"
     );
     app.capture_sink().record(CapturedExchange {
+        id: uuid::Uuid::new_v4(),
         started_at: time::OffsetDateTime::now_utc(),
         duration: Duration::from_millis(1),
         method: "GET".into(),

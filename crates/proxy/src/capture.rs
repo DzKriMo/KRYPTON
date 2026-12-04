@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 /// Raw bytes of one message as it crossed the proxy, possibly cut short.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +15,9 @@ pub struct CapturedMessage {
 /// Everything the proxy knows about one exchange.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapturedExchange {
+    /// Assigned by the proxy so later records, such as WebSocket messages,
+    /// can refer to this exchange.
+    pub id: Uuid,
     pub started_at: OffsetDateTime,
     pub duration: Duration,
     pub method: String,
@@ -37,10 +41,45 @@ pub struct CapturedExchange {
     pub tunnel: bool,
 }
 
-/// Receives finished exchanges. Called from a blocking thread, so
-/// implementations may do synchronous I/O.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WsDirection {
+    ClientToServer,
+    ServerToClient,
+}
+
+/// One WebSocket message, joined from its frames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapturedWsMessage {
+    /// The handshake exchange that opened the connection.
+    pub exchange: Uuid,
+    /// Order within the connection, across both directions.
+    pub seq: u64,
+    pub direction: WsDirection,
+    /// 1 text, 2 binary, 8 close, 9 ping, 10 pong, or another opcode as
+    /// received.
+    pub opcode: u8,
+    /// The unmasked payload, up to the record limit.
+    pub payload: Vec<u8>,
+    /// Full payload size.
+    pub size: u64,
+    pub truncated: bool,
+    /// The message arrived compressed (RSV1 set) and is stored as received.
+    pub compressed: bool,
+    /// Sent by a person through KRYPTON rather than by the client.
+    pub injected: bool,
+    pub at: OffsetDateTime,
+}
+
+/// Receives finished exchanges and WebSocket messages. Called from a
+/// blocking thread, so implementations may do synchronous I/O.
 pub trait CaptureSink: Send + Sync + 'static {
     fn record(&self, exchange: CapturedExchange);
+
+    /// Receives WebSocket messages. Sinks that do not keep them can leave
+    /// the default, which drops them.
+    fn record_ws(&self, message: CapturedWsMessage) {
+        let _ = message;
+    }
 }
 
 /// Accumulates bytes up to a limit while counting everything.

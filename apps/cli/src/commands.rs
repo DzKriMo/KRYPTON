@@ -7,7 +7,7 @@ use krypton_application::{
     InterceptMode, Krypton, McpSendPolicy, MessagePart, Redaction, SendRequest,
     default_client_options,
 };
-use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery};
+use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery, WsDirection};
 use krypton_http_model::crlf_head;
 use krypton_proxy::{Interceptor, Proxy, ProxyConfig};
 use krypton_scope::{HostMatcher, PathPrefix, RuleAction, Scheme, ScopeRule, Verdict};
@@ -283,6 +283,63 @@ pub fn traffic(project: &Path, command: TrafficCommand) -> Result<()> {
             let id = parse_exchange_id(&id)?;
             print_exchange(&app, id, reveal)?;
         }
+        TrafficCommand::Ws { id, limit, offset } => {
+            let id = parse_exchange_id(&id)?;
+            print_websocket_messages(&app, id, limit, offset)?;
+        }
+    }
+    Ok(())
+}
+
+/// Prints one page of a connection's messages, oldest first, each with a
+/// line of metadata and its payload as text.
+fn print_websocket_messages(app: &Krypton, id: ExchangeId, limit: u32, offset: u32) -> Result<()> {
+    let total = app.websocket_message_count(id)?;
+    let messages = app.websocket_messages(id, limit, offset)?;
+    if messages.is_empty() {
+        println!("No messages recorded for {id} at offset {offset} ({total} in all).");
+        return Ok(());
+    }
+    for m in &messages {
+        let arrow = match m.direction {
+            WsDirection::ClientToServer => "client > server",
+            WsDirection::ServerToClient => "server > client",
+        };
+        let mut line = format!(
+            "#{} {} {arrow} {} {} bytes",
+            m.seq,
+            timestamp(m.at),
+            m.kind(),
+            m.size
+        );
+        if m.injected {
+            line.push_str(", sent from KRYPTON");
+        }
+        if m.compressed {
+            line.push_str(", compressed");
+        }
+        if m.truncated {
+            line.push_str(", only the first part stored");
+        }
+        match m.close_status() {
+            Some((code, reason)) => {
+                line.push_str(&format!(", code {code}"));
+                if !reason.is_empty() {
+                    line.push_str(&format!(", reason: {reason}"));
+                }
+                println!("{line}");
+            }
+            None => {
+                println!("{line}");
+                if !m.payload.is_empty() {
+                    println!("{}", String::from_utf8_lossy(&m.payload));
+                }
+            }
+        }
+    }
+    let shown = u64::from(offset) + messages.len() as u64;
+    if shown < total {
+        println!("({shown} of {total}; next page with --offset {shown})");
     }
     Ok(())
 }
@@ -321,7 +378,11 @@ fn print_exchange(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<()> {
         println!("Duration: {ms} ms");
     }
     if record.original_request_blob.is_some() {
-        println!("Edited while held: the request below is what was sent");
+        println!("Changed before sending: the request below is what was sent");
+    }
+    if record.status_code == Some(101) {
+        let count = app.websocket_message_count(id)?;
+        println!("WebSocket: {count} messages, see `krypton traffic ws {id}`");
     }
     for part in [
         MessagePart::Request,
@@ -330,7 +391,7 @@ fn print_exchange(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<()> {
     ] {
         let label = match part {
             MessagePart::Request => "request",
-            MessagePart::OriginalRequest => "original request, before editing",
+            MessagePart::OriginalRequest => "original request, as the client sent it",
             MessagePart::Response => "response",
         };
         let message = app.message(&Actor::Cli, id, part, redaction)?;

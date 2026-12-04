@@ -22,6 +22,7 @@ tracing.workspace = true
 [dev-dependencies]
 krypton-proxy.workspace = true
 tempfile.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

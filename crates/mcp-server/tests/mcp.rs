@@ -3,7 +3,7 @@ use std::time::Duration;
 use krypton_application::Krypton;
 use krypton_domain::Actor;
 use krypton_mcp_server::{McpServer, SUPPORTED_PROTOCOL_VERSIONS};
-use krypton_proxy::{CapturedExchange, CapturedMessage};
+use krypton_proxy::{CapturedExchange, CapturedMessage, CapturedWsMessage, WsDirection};
 use krypton_scope::{HostMatcher, ScopeRule};
 use serde_json::{Value, json};
 
@@ -12,6 +12,7 @@ fn setup() -> (tempfile::TempDir, Krypton, McpServer) {
     let app = Krypton::init(dir.path(), "mcp-test", &Actor::Cli).expect("init");
     let request = b"GET http://shop.test/cart HTTP/1.1\r\nHost: shop.test\r\nAuthorization: Bearer abc\r\n\r\n";
     app.capture_sink().record(CapturedExchange {
+        id: uuid::Uuid::new_v4(),
         started_at: time::OffsetDateTime::now_utc(),
         duration: Duration::from_millis(3),
         method: "GET".into(),
@@ -139,6 +140,7 @@ fn tools_are_listed_with_schemas() {
             "get_recent_traffic",
             "get_request",
             "get_response",
+            "get_websocket_messages",
             "send_request",
             "replay_exchange"
         ]
@@ -281,6 +283,7 @@ fn paging_reports_next_offset_only_when_more_exist() {
     for path in ["/a", "/b"] {
         let request = format!("GET http://shop.test{path} HTTP/1.1\r\n\r\n").into_bytes();
         sink.record(CapturedExchange {
+            id: uuid::Uuid::new_v4(),
             started_at: time::OffsetDateTime::now_utc(),
             duration: Duration::from_millis(1),
             method: "GET".into(),
@@ -441,4 +444,88 @@ fn sending_needs_a_person_to_allow_it_and_stays_in_scope() {
             .expect("text")
             .contains("out of scope")
     );
+}
+
+#[test]
+fn websocket_messages_are_listed_in_order_and_audited() {
+    let (_dir, app, mut server) = setup();
+    let id = uuid::Uuid::new_v4();
+    let request = b"GET http://shop.test/live HTTP/1.1\r\nHost: shop.test\r\n\r\n";
+    let sink = app.capture_sink();
+    sink.record(CapturedExchange {
+        id,
+        started_at: time::OffsetDateTime::now_utc(),
+        duration: Duration::from_millis(1),
+        method: "GET".into(),
+        target: "http://shop.test/live".into(),
+        host: "shop.test".into(),
+        port: 80,
+        protocol: "HTTP/1.1".into(),
+        request: CapturedMessage {
+            total_len: request.len() as u64,
+            bytes: request.to_vec(),
+            truncated: false,
+        },
+        original_request: None,
+        response: None,
+        status: Some(101),
+        error: None,
+        tunnel: false,
+    });
+    let payloads: [(&[u8], u8); 3] = [(b"hello", 1), (&[0xff, 0x00], 2), (b"bye", 1)];
+    for (seq, (payload, opcode)) in payloads.into_iter().enumerate() {
+        sink.record_ws(CapturedWsMessage {
+            exchange: id,
+            seq: seq as u64,
+            direction: if seq == 1 {
+                WsDirection::ServerToClient
+            } else {
+                WsDirection::ClientToServer
+            },
+            opcode,
+            payload: payload.to_vec(),
+            size: payload.len() as u64,
+            truncated: false,
+            compressed: false,
+            injected: false,
+            at: time::OffsetDateTime::now_utc(),
+        });
+    }
+
+    let first = call(
+        &mut server,
+        "get_websocket_messages",
+        json!({ "exchange_id": id.to_string(), "limit": 2 }),
+    );
+    let page = &first["structuredContent"];
+    assert_eq!(page["next_offset"], 2);
+    assert!(page["notice"].is_string());
+    let messages = page["messages"].as_array().expect("list");
+    assert_eq!(
+        (
+            messages[0]["kind"].as_str(),
+            messages[0]["content"].as_str()
+        ),
+        (Some("text"), Some("hello"))
+    );
+    assert_eq!(messages[1]["direction"], "server_to_client");
+    assert_eq!(
+        (
+            messages[1]["encoding"].as_str(),
+            messages[1]["content"].as_str()
+        ),
+        (Some("base64"), Some("/wA="))
+    );
+
+    let rest = call(
+        &mut server,
+        "get_websocket_messages",
+        json!({ "exchange_id": id.to_string(), "offset": 2 }),
+    );
+    assert_eq!(rest["structuredContent"]["messages"][0]["content"], "bye");
+    assert!(rest["structuredContent"]["next_offset"].is_null());
+
+    let entry = app.audit_log(1, 0).expect("audit").remove(0);
+    assert_eq!(entry.action, "mcp.get_websocket_messages");
+    assert_eq!(entry.target.as_deref(), Some(id.to_string().as_str()));
 }

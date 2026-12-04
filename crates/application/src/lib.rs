@@ -9,11 +9,12 @@ mod holds;
 mod intercept;
 mod repeater;
 mod service;
+mod websocket;
 
 pub use holds::{HoldRules, InterceptSession};
 pub use intercept::InterceptMode;
-pub use krypton_proxy::HeldRequest;
 pub use krypton_proxy::client::ClientOptions;
+pub use krypton_proxy::{HeldRequest, WebSocketRegistry};
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
 pub use service::{
     AppError, Krypton, MessagePart, MessageView, Overview, Redaction, SENSITIVE_HEADERS,

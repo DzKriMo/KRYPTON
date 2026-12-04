@@ -8,6 +8,7 @@ use std::str::FromStr;
 
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, ExchangeRecord, Source};
 use krypton_proxy::client::{self, ClientOptions};
+use krypton_scope::Decision;
 use serde::Serialize;
 use url::Url;
 
@@ -141,6 +142,37 @@ impl Krypton {
         )
     }
 
+    /// The checks every send on a person's or an AI client's behalf goes
+    /// through: MCP clients need the project's MCP send policy, and the
+    /// destination must be in scope. Refusals are audited under `action`.
+    pub(crate) fn check_send(
+        &self,
+        actor: &Actor,
+        action: &str,
+        url: &str,
+    ) -> Result<Decision, AppError> {
+        if matches!(actor, Actor::Mcp(_)) && self.mcp_send_policy()? == McpSendPolicy::Off {
+            let reason = "sending through MCP is turned off for this project; \
+                          a person can allow it with `krypton settings mcp-send in-scope`";
+            self.audit(
+                AuditEvent::now(actor, action, AuditOutcome::Denied)
+                    .with_target(url)
+                    .with_detail(reason),
+            )?;
+            return Err(AppError::NotPermitted(reason.into()));
+        }
+        let decision = self.scope()?.evaluate_url(url)?;
+        if !decision.is_in_scope() {
+            self.audit(
+                AuditEvent::now(actor, action, AuditOutcome::Denied)
+                    .with_target(url)
+                    .with_detail(decision.explanation.clone()),
+            )?;
+            return Err(AppError::OutOfScope(decision));
+        }
+        Ok(decision)
+    }
+
     /// Sends one request after checking scope (and, for MCP clients, the
     /// project's MCP send policy). Records the exchange and returns it,
     /// including when the send itself failed on the network.
@@ -156,27 +188,7 @@ impl Krypton {
         let url = prepared.url().to_string();
         let action = format!("{}.send", source.as_str());
 
-        if source == Source::Mcp && self.mcp_send_policy()? == McpSendPolicy::Off {
-            let reason = "sending requests through MCP is turned off for this project; \
-                          a person can allow it with `krypton settings mcp-send in-scope`";
-            self.audit(
-                AuditEvent::now(actor, action, AuditOutcome::Denied)
-                    .with_target(url)
-                    .with_detail(reason),
-            )?;
-            return Err(AppError::NotPermitted(reason.into()));
-        }
-
-        let decision = self.scope()?.evaluate_url(&url)?;
-        if !decision.is_in_scope() {
-            self.audit(
-                AuditEvent::now(actor, action, AuditOutcome::Denied)
-                    .with_target(url)
-                    .with_detail(decision.explanation.clone()),
-            )?;
-            return Err(AppError::OutOfScope(decision));
-        }
-
+        let decision = self.check_send(actor, &action, &url)?;
         let sent = prepared.send(options).await;
 
         let store = self.store();

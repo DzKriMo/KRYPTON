@@ -19,10 +19,13 @@ tokio.workspace = true
 tokio-rustls.workspace = true
 tracing.workspace = true
 url.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 proptest.workspace = true
 rcgen.workspace = true
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [lints]
 workspace = true

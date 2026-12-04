@@ -12,7 +12,7 @@ mod head;
 mod line_endings;
 mod redact;
 
-pub use edit::fix_content_length;
+pub use edit::{fix_content_length, is_websocket_upgrade, remove_header};
 pub use framing::{ChunkError, Framing, FramingError, parse_chunk_size};
 pub use head::{
     HeadError, Header, MAX_HEADERS, RequestHead, ResponseHead, Version, find_head_end,
