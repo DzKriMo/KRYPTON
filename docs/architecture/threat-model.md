@@ -10,7 +10,7 @@ defend against and where. It will grow with the code.
   personal data.
 - Scope rules, which define what a user is allowed to test.
 - The audit log, which shows what was done and by whom.
-- The future TLS CA private key.
+- The TLS interception CA private key.
 
 ## Threats and current mitigations
 
@@ -26,6 +26,9 @@ defend against and where. It will grow with the code.
 | Unaudited access through MCP | Every tool call is logged; a call that cannot be logged returns no data |
 | Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |
 | Path traversal through stored blobs | Blob paths are built from typed UUIDs only |
+| Theft of the interception CA key | Key lives outside projects, owner-only on Unix, never logged or exposed through MCP; CA can only sign end-entity certificates; `krypton ca regenerate` rotates it |
+| Decrypting traffic the user did not mean to inspect | Only in-scope hosts are intercepted unless `--intercept-out-of-scope` is given; the choice is audited |
+| A forged upstream certificate going unnoticed | Upstream servers are always verified against the Mozilla roots; failures return 502 and are recorded |
 
 ## Not yet addressed
 

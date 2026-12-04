@@ -7,8 +7,8 @@ Protocol) all share.
 
 The project is at an early stage. What works today is the first vertical
 slice from the [specification](docs/specification-v0.1.md): a capture proxy,
-project storage, scope rules, a CLI and a read-only MCP server. There is no
-desktop app, scanner or HTTPS interception yet. See [ROADMAP.md](ROADMAP.md).
+project storage, scope rules, a CLI and a read-only MCP server, plus HTTPS
+interception. There is no scanner yet. See [ROADMAP.md](ROADMAP.md).
 
 ## What works
 
@@ -17,8 +17,11 @@ desktop app, scanner or HTTPS interception yet. See [ROADMAP.md](ROADMAP.md).
 - **Scope.** Include and exclude rules by host, domain, IP network, scheme,
   port and path. Every decision comes with an explanation.
 - **Proxy.** An HTTP/1.x proxy that forwards plain HTTP and records both
-  sides byte for byte. HTTPS goes through as a `CONNECT` tunnel, which is
-  recorded but not inspected.
+  sides byte for byte.
+- **HTTPS interception.** With a locally generated CA that you trust
+  yourself, HTTPS to in-scope hosts is decrypted and recorded. Other hosts
+  get a blind tunnel. See the
+  [TLS trust model](docs/architecture/tls-trust-model.md).
 - **Traffic history.** Search by host, method, status, URL text and scope.
   Credential headers are redacted on display unless you ask to see them.
 - **Audit log.** Scope changes, proxy runs, revealed secrets and every MCP
@@ -52,6 +55,11 @@ krypton scope check http://app.local:8080/api/users
 krypton proxy --listen 127.0.0.1:8081
 curl -x http://127.0.0.1:8081 http://app.local:8080/
 
+# Optional: decrypt HTTPS for in-scope hosts. Trust the printed
+# certificate in a browser profile used only for testing.
+krypton ca init
+krypton proxy --listen 127.0.0.1:8081 --intercept-https
+
 # Look at what was captured.
 krypton traffic list --in-scope
 krypton traffic show <id>
@@ -84,6 +92,7 @@ crates/scope          scope rules and evaluation
 crates/http-model     HTTP/1.x heads, framing, redaction
 crates/storage        SQLite metadata and blob store
 crates/proxy          capture proxy
+crates/tls            local CA and TLS settings for interception
 crates/application    services every client goes through
 crates/mcp-server     Model Context Protocol server
 docs/                 specification, architecture notes, decisions

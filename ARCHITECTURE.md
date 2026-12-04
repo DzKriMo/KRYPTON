@@ -16,8 +16,8 @@ are recorded in [docs/decisions](docs/decisions).
         +----------+---------+---------+-------------+
         |          |                   |             |
      scope     storage              proxy       http-model
-                   |
-             SQLite + blobs/
+                   |                   |
+             SQLite + blobs/          tls
 ```
 
 Clients never talk to storage or engines directly. They call methods on
@@ -49,11 +49,26 @@ file per blob, written atomically. Migrations are numbered and tracked with
 hands each finished exchange to a `CaptureSink`. It knows nothing about
 projects or scope. See [ADR 0001](docs/decisions/0001-http-proxy-architecture.md).
 
-**application** implements `CaptureSink` for the proxy and exposes every
-operation clients need.
+**tls** creates and loads the local CA, issues short-lived host
+certificates and builds the rustls settings for both sides of an
+intercepted connection. See the
+[TLS trust model](docs/architecture/tls-trust-model.md).
+
+**application** implements `CaptureSink` and `InterceptPolicy` for the
+proxy and exposes every operation clients need.
 
 **mcp-server** maps MCP tool calls onto application methods. See
 [ADR 0003](docs/decisions/0003-mcp-server.md).
+
+## HTTPS
+
+For a `CONNECT`, the proxy asks the `InterceptPolicy` whether to decrypt.
+The application answers from the scope policy: yes only if some include
+rule could match the host. If yes, the proxy replies 200, terminates the
+client's TLS with a certificate for the requested host, and then runs the
+same request loop as for plain HTTP inside the tunnel. Each request goes
+to the real server over a new, verified TLS connection and is recorded
+with an `https://` URL. If no, the tunnel is spliced blind.
 
 ## Data flow for one proxied request
 
@@ -71,8 +86,6 @@ operation clients need.
 
 ## Things that are deliberately missing
 
-- HTTPS interception. It needs a local CA and an explicit trust step; see
-  [the TLS trust model](docs/architecture/tls-trust-model.md).
 - HTTP/2. Needs its own spike before the proxy design is settled.
 - Anything that sends traffic on its own (Repeater, crawler, scanner).
   Those will go through the application layer and the scope engine.

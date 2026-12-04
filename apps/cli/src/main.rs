@@ -48,6 +48,9 @@ enum Command {
     Scope(ScopeCommand),
     /// Run the capture proxy.
     Proxy(ProxyArgs),
+    /// Manage the local certificate authority used for HTTPS interception.
+    #[command(subcommand)]
+    Ca(CaCommand),
     /// Browse captured traffic.
     #[command(subcommand)]
     Traffic(TrafficCommand),
@@ -126,6 +129,40 @@ struct ProxyArgs {
     /// stored.
     #[arg(long, default_value_t = 10 * 1024 * 1024)]
     max_capture_bytes: usize,
+    /// Decrypt HTTPS for hosts where something is in scope, using the
+    /// KRYPTON CA. Other hosts get a blind tunnel.
+    #[arg(long)]
+    intercept_https: bool,
+    /// With --intercept-https, decrypt every host, not only in-scope ones.
+    #[arg(long, requires = "intercept_https")]
+    intercept_out_of_scope: bool,
+    #[command(flatten)]
+    ca: CaDir,
+}
+
+#[derive(Args)]
+struct CaDir {
+    /// Directory holding the KRYPTON CA. Defaults to a `krypton/ca` folder
+    /// in the user's local data directory.
+    #[arg(long, env = "KRYPTON_CA_DIR", value_name = "DIR")]
+    ca_dir: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum CaCommand {
+    /// Create the CA. Fails if one already exists.
+    Init(CaDir),
+    /// Show where the CA is and its fingerprint.
+    Show(CaDir),
+    /// Write the CA certificate (not the key) to a file.
+    Export {
+        file: PathBuf,
+        #[command(flatten)]
+        ca: CaDir,
+    },
+    /// Replace the CA with a new one. Clients that trusted the old one
+    /// must be updated.
+    Regenerate(CaDir),
 }
 
 #[derive(Subcommand)]
@@ -194,6 +231,7 @@ fn main() -> anyhow::Result<()> {
         Command::Status => commands::status(&cli.project),
         Command::Scope(cmd) => commands::scope(&cli.project, cmd),
         Command::Proxy(args) => commands::proxy(&cli.project, args),
+        Command::Ca(cmd) => commands::ca(cmd),
         Command::Traffic(cmd) => commands::traffic(&cli.project, cmd),
         Command::Audit { limit } => commands::audit(&cli.project, limit),
         Command::Mcp(McpCommand::Serve { transport }) => match transport {

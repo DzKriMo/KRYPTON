@@ -7,6 +7,9 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- HTTPS interception: `krypton ca` commands to create, show, export and
+  regenerate a local CA, and `krypton proxy --intercept-https`, which
+  decrypts in-scope hosts and leaves the rest as blind tunnels.
 - Apache License 2.0.
 - Cargo workspace with domain, scope, HTTP model, storage, proxy,
   application and MCP server crates.
@@ -18,3 +21,10 @@ All notable changes are recorded here. The format follows
 - `krypton` CLI: `init`, `status`, `scope`, `proxy`, `traffic`, `audit`,
   `mcp serve`.
 - MCP stdio server with read-only tools for project, scope and traffic.
+
+### Fixed
+
+- MCP `next_offset` was set on the last page; out-of-range `limit` and
+  `status` values were silently accepted; `get_recent_traffic` could not
+  page. Audit entries for MCP searches and scope checks now record their
+  arguments and verdicts.

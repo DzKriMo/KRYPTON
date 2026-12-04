@@ -1,14 +1,16 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use krypton_application::{Krypton, MessagePart, Redaction};
+use krypton_application::{InterceptMode, Krypton, MessagePart, Redaction};
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery};
-use krypton_proxy::{Proxy, ProxyConfig};
+use krypton_proxy::{Interceptor, Proxy, ProxyConfig};
 use krypton_scope::{HostMatcher, PathPrefix, RuleAction, Scheme, ScopeRule, Verdict};
+use krypton_tls::{CA_CERT_FILE, CA_KEY_FILE, CertificateAuthority};
 
 use crate::output::{audit_line, exchange_line, timestamp};
-use crate::{ActionArg, AddRuleArgs, ProxyArgs, ScopeCommand, TrafficCommand};
+use crate::{ActionArg, AddRuleArgs, CaCommand, CaDir, ProxyArgs, ScopeCommand, TrafficCommand};
 
 fn open(project: &Path) -> Result<Krypton> {
     Krypton::open(project).with_context(|| {
@@ -136,19 +138,47 @@ pub fn proxy(project: &Path, args: ProxyArgs) -> Result<()> {
         max_capture_bytes: args.max_capture_bytes,
         ..ProxyConfig::default()
     };
+    let interception = if args.intercept_https {
+        let dir = ca_dir(&args.ca)?;
+        let ca = CertificateAuthority::load(&dir)?;
+        let mode = if args.intercept_out_of_scope {
+            InterceptMode::All
+        } else {
+            InterceptMode::InScope
+        };
+        Some((Arc::new(Interceptor::new(ca)?), mode))
+    } else {
+        None
+    };
 
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async {
-        let proxy = Proxy::bind(config, app.capture_sink())
+        let mut proxy = Proxy::bind(config, app.capture_sink())
             .await
             .with_context(|| format!("could not listen on {}", args.listen))?;
+        let https = match &interception {
+            None => "HTTPS is tunnelled without inspection".to_string(),
+            Some((interceptor, mode)) => {
+                proxy =
+                    proxy.with_interception(Arc::clone(interceptor), app.intercept_policy(*mode));
+                let which = match mode {
+                    InterceptMode::InScope => "in-scope hosts",
+                    InterceptMode::All => "all hosts",
+                };
+                format!(
+                    "HTTPS is decrypted for {which} with CA {}",
+                    interceptor.ca().fingerprint()
+                )
+            }
+        };
         let addr = proxy.local_addr()?;
         app.audit(
             AuditEvent::now(&Actor::Cli, "proxy.start", AuditOutcome::Allowed)
-                .with_target(addr.to_string()),
+                .with_target(addr.to_string())
+                .with_detail(https.clone()),
         )?;
         println!("Proxy listening on http://{addr}");
-        println!("HTTPS is tunnelled but not inspected yet. Press Ctrl+C to stop.");
+        println!("{https}. Press Ctrl+C to stop.");
 
         proxy
             .run(async {
@@ -162,6 +192,66 @@ pub fn proxy(project: &Path, args: ProxyArgs) -> Result<()> {
         )?;
         Ok(())
     })
+}
+
+fn ca_dir(args: &CaDir) -> Result<PathBuf> {
+    match &args.ca_dir {
+        Some(dir) => Ok(dir.clone()),
+        None => dirs::data_local_dir()
+            .map(|d| d.join("krypton").join("ca"))
+            .context("could not find a local data directory; pass --ca-dir"),
+    }
+}
+
+fn print_trust_steps(dir: &Path, ca: &CertificateAuthority) {
+    println!("Certificate  {}", dir.join(CA_CERT_FILE).display());
+    println!("Private key  {}", dir.join(CA_KEY_FILE).display());
+    println!("SHA-256      {}", ca.fingerprint());
+    println!();
+    println!("To intercept HTTPS, trust the certificate (never the key) in the client");
+    println!("you test with, ideally a browser profile used only for testing, then run");
+    println!("`krypton proxy --intercept-https`. Anyone with the private key can");
+    println!("impersonate any site to clients that trust this certificate.");
+}
+
+pub fn ca(command: CaCommand) -> Result<()> {
+    match command {
+        CaCommand::Init(args) => {
+            let dir = ca_dir(&args)?;
+            let ca = CertificateAuthority::generate()?;
+            ca.save(&dir, false)?;
+            println!("Created a new KRYPTON CA.");
+            print_trust_steps(&dir, &ca);
+        }
+        CaCommand::Show(args) => {
+            let dir = ca_dir(&args)?;
+            let ca = CertificateAuthority::load(&dir)?;
+            print_trust_steps(&dir, &ca);
+        }
+        CaCommand::Export { file, ca } => {
+            let authority = CertificateAuthority::load(&ca_dir(&ca)?)?;
+            std::fs::write(&file, authority.cert_pem())
+                .with_context(|| format!("could not write {}", file.display()))?;
+            println!("Wrote the CA certificate to {}", file.display());
+            println!("SHA-256 {}", authority.fingerprint());
+        }
+        CaCommand::Regenerate(args) => {
+            let dir = ca_dir(&args)?;
+            let old = CertificateAuthority::load(&dir)
+                .ok()
+                .map(|ca| ca.fingerprint());
+            let ca = CertificateAuthority::generate()?;
+            ca.save(&dir, true)?;
+            println!("Replaced the KRYPTON CA.");
+            if let Some(old) = old {
+                println!(
+                    "Remove the old certificate ({old}) from every trust store it was added to."
+                );
+            }
+            print_trust_steps(&dir, &ca);
+        }
+    }
+    Ok(())
 }
 
 pub fn traffic(project: &Path, command: TrafficCommand) -> Result<()> {
