@@ -19,6 +19,7 @@
 mod capture;
 pub mod client;
 mod connection;
+mod h2relay;
 mod hold;
 mod io;
 mod origin;

@@ -9,16 +9,20 @@ use std::time::Instant;
 
 use krypton_http_model::{Framing, RequestHead, parse_request_head, parse_response_head};
 use krypton_tls::rustls::pki_types::ServerName;
+use krypton_tls::rustls::server::Acceptor;
 use time::OffsetDateTime;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio_rustls::TlsAcceptor;
+use tokio_rustls::LazyConfigAcceptor;
 use tracing::debug;
 
 use crate::capture::{Capture, CapturedExchange};
+use crate::h2relay;
 use crate::hold::{HoldController, MAX_HOLD_BYTES, Released};
 use crate::io::{read_head, relay_body, send_error, timed};
-use crate::origin::{ConnectAddr, Origin, parse_authority, rewrite_target, split_absolute};
+use crate::origin::{
+    ConnectAddr, Origin, connect_tls, parse_authority, rewrite_target, split_absolute,
+};
 use crate::stream::{BoxStream, Prefixed};
 use crate::{Context, Intercept};
 
@@ -39,7 +43,7 @@ pub async fn serve(stream: TcpStream, context: Arc<Context>) {
     session(BufReader::new(Box::new(stream)), Mode::Proxy, &context).await;
 }
 
-async fn session(mut client: Conn, mode: Mode, context: &Context) {
+async fn session(mut client: Conn, mode: Mode, context: &Arc<Context>) {
     let config = &context.config;
     loop {
         let head_bytes =
@@ -454,7 +458,7 @@ async fn exchange(
 
 /// Handles CONNECT: intercepts the tunnel if interception is configured
 /// and the policy allows it for this host, otherwise opens a blind tunnel.
-async fn tunnel(mut client: Conn, head: RequestHead, head_bytes: Vec<u8>, context: &Context) {
+async fn tunnel(mut client: Conn, head: RequestHead, head_bytes: Vec<u8>, context: &Arc<Context>) {
     let (host, port, addr) = match parse_authority(&head.target, None) {
         Ok(parts) => parts,
         Err(message) => {
@@ -547,8 +551,14 @@ async fn blind_tunnel(mut client: Conn, tunnel: Tunnel, addr: ConnectAddr, conte
 }
 
 /// Terminates the client's TLS with a certificate from the KRYPTON CA and
-/// runs the normal request loop inside, forwarding each request over a new
-/// verified TLS connection to the real server.
+/// relays the requests inside to the real server over verified TLS.
+///
+/// The client's first TLS message is read before choosing how to answer.
+/// If the client offers HTTP/2, the real server is contacted first, and
+/// the client is offered HTTP/2 only if the server agreed to it, so both
+/// sides always speak the same version (ADR 0004). While holding is on,
+/// connections stay on HTTP/1.1, because held requests are edited as
+/// HTTP/1.1 text.
 ///
 /// Individual requests are recorded as they complete. The CONNECT itself
 /// is only recorded when interception fails.
@@ -557,26 +567,75 @@ async fn intercept_tunnel(
     tunnel: Tunnel,
     addr: ConnectAddr,
     intercept: &Intercept,
-    context: &Context,
+    context: &Arc<Context>,
 ) {
-    let server_config = match intercept.interceptor.server_config(&tunnel.host, false) {
-        Ok(config) => config,
-        Err(e) => {
-            let message = format!("could not prepare interception: {e}");
-            let _ = send_error(client.get_mut(), 502, &message).await;
-            tunnel.record(context, Some(502), Some(message)).await;
-            return;
-        }
-    };
     if let Err(e) = client.get_mut().write_all(ESTABLISHED).await {
         debug!("client went away before the tunnel opened: {e}");
         return;
     }
-
+    let idle = context.config.idle_timeout;
     let buffered = client.buffer().to_vec();
     let raw = Prefixed::new(buffered, client.into_inner());
-    let acceptor = TlsAcceptor::from(server_config);
-    let tls = match timed(context.config.idle_timeout, acceptor.accept(raw)).await {
+    let start = match timed(idle, LazyConfigAcceptor::new(Acceptor::default(), raw)).await {
+        Ok(start) => start,
+        Err(e) => {
+            let message = format!("client TLS handshake failed: {e}");
+            tunnel.record(context, Some(200), Some(message)).await;
+            return;
+        }
+    };
+
+    // Verify the upstream server under the name the client asked for, or
+    // the CONNECT host when the client sent no SNI.
+    let hello = start.client_hello();
+    let name = hello
+        .server_name()
+        .map(str::to_string)
+        .unwrap_or_else(|| tunnel.host.trim_matches(['[', ']']).to_string());
+    let offers_h2 = hello
+        .alpn()
+        .is_some_and(|mut protocols| protocols.any(|p| p == b"h2"));
+    let server_name = match ServerName::try_from(name) {
+        Ok(name) => name,
+        Err(e) => {
+            let message = format!("invalid server name: {e}");
+            tunnel.record(context, Some(200), Some(message)).await;
+            return;
+        }
+    };
+
+    let holding = context.holds.as_ref().is_some_and(|h| h.is_enabled());
+    let mut h2_upstream = None;
+    if offers_h2 && !holding {
+        let connected = connect_tls(
+            &addr,
+            server_name.clone(),
+            intercept.interceptor.upstream_config_h2(),
+            context.config.connect_timeout,
+        )
+        .await;
+        match connected {
+            Ok(tls) if tls.get_ref().1.alpn_protocol() == Some(b"h2") => h2_upstream = Some(tls),
+            // The server chose HTTP/1.1. This connection is closed and the
+            // HTTP/1.1 path opens its own per request.
+            Ok(_) => {}
+            // Fall back to HTTP/1.1, where each request reports the failure.
+            Err(e) => debug!(host = %tunnel.host, "could not connect ahead for HTTP/2: {e}"),
+        }
+    }
+
+    let server_config = match intercept
+        .interceptor
+        .server_config(&tunnel.host, h2_upstream.is_some())
+    {
+        Ok(config) => config,
+        Err(e) => {
+            let message = format!("could not prepare interception: {e}");
+            tunnel.record(context, Some(200), Some(message)).await;
+            return;
+        }
+    };
+    let tls = match timed(idle, start.into_stream(server_config)).await {
         Ok(tls) => tls,
         Err(e) => {
             let message = format!(
@@ -587,32 +646,26 @@ async fn intercept_tunnel(
         }
     };
 
-    // Verify the upstream server under the name the client asked for, or
-    // the CONNECT host when the client sent no SNI.
-    let sni = tls.get_ref().1.server_name().map(str::to_string);
-    let name = sni.unwrap_or_else(|| tunnel.host.trim_matches(['[', ']']).to_string());
-    let server_name = match ServerName::try_from(name) {
-        Ok(name) => name,
-        Err(e) => {
-            let message = format!("invalid server name: {e}");
-            tunnel.record(context, Some(200), Some(message)).await;
-            return;
+    match h2_upstream {
+        Some(upstream) => {
+            h2relay::relay(tls, upstream, tunnel.host, tunnel.port, Arc::clone(context)).await;
         }
-    };
-
-    let origin = Arc::new(Origin {
-        host: tunnel.host,
-        port: tunnel.port,
-        addr,
-        tls: Some((server_name, intercept.interceptor.upstream_config())),
-    });
-    let client: Conn = BufReader::new(Box::new(tls));
-    Box::pin(session(client, Mode::Intercepted(origin), context)).await;
+        None => {
+            let origin = Arc::new(Origin {
+                host: tunnel.host,
+                port: tunnel.port,
+                addr,
+                tls: Some((server_name, intercept.interceptor.upstream_config())),
+            });
+            let client: Conn = BufReader::new(Box::new(tls));
+            Box::pin(session(client, Mode::Intercepted(origin), context)).await;
+        }
+    }
 }
 
 /// Hands an exchange to the sink on a blocking thread and waits for it, so
 /// a slow disk slows the client down instead of growing a queue.
-async fn record(context: &Context, exchange: CapturedExchange) {
+pub(crate) async fn record(context: &Context, exchange: CapturedExchange) {
     let sink = Arc::clone(&context.sink);
     if let Err(e) = tokio::task::spawn_blocking(move || sink.record(exchange)).await {
         tracing::error!("capture sink failed: {e}");

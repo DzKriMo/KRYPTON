@@ -77,6 +77,18 @@ impl Origin {
     }
 }
 
+/// Opens a verified TLS connection to `addr`, keeping the concrete stream
+/// type so the caller can see which protocol the server chose through ALPN.
+pub(crate) async fn connect_tls(
+    addr: &ConnectAddr,
+    name: ServerName<'static>,
+    config: Arc<ClientConfig>,
+    timeout: Duration,
+) -> std::io::Result<tokio_rustls::client::TlsStream<TcpStream>> {
+    let tcp = timed(timeout, addr.connect()).await?;
+    timed(timeout, TlsConnector::from(config).connect(name, tcp)).await
+}
+
 /// Parses `host[:port]`, using the URL parser so hosts are handled the same
 /// way as everywhere else in KRYPTON.
 pub(crate) fn parse_authority(
