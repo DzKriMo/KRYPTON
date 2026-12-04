@@ -54,6 +54,9 @@ enum Command {
     /// Browse captured traffic.
     #[command(subcommand)]
     Traffic(TrafficCommand),
+    /// Endpoints found in captured traffic, by host and path.
+    #[command(subcommand)]
+    Sitemap(SitemapCommand),
     /// Send a request (Repeater). The target must be in scope.
     Send(SendArgs),
     /// Send a captured request again, unchanged, to the same origin.
@@ -74,6 +77,23 @@ enum Command {
     /// Model Context Protocol server.
     #[command(subcommand)]
     Mcp(McpCommand),
+}
+
+#[derive(Subcommand)]
+enum SitemapCommand {
+    /// List endpoints grouped by origin.
+    List {
+        /// Only this host.
+        #[arg(long)]
+        host: Option<String>,
+        /// Only endpoints in scope under the current rules.
+        #[arg(long)]
+        in_scope: bool,
+    },
+    /// Show one endpoint with its parameters and raw URLs.
+    Show { id: u64 },
+    /// Rebuild the site map from all captured traffic.
+    Rebuild,
 }
 
 #[derive(Subcommand)]
@@ -281,6 +301,7 @@ fn main() -> anyhow::Result<()> {
         Command::Proxy(args) => commands::proxy(&cli.project, args),
         Command::Ca(cmd) => commands::ca(cmd),
         Command::Traffic(cmd) => commands::traffic(&cli.project, cmd),
+        Command::Sitemap(cmd) => commands::sitemap(&cli.project, cmd),
         Command::Send(args) => commands::send(&cli.project, args),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),
         Command::Settings(cmd) => commands::settings(&cli.project, cmd),

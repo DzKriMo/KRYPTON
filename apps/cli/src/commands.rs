@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use krypton_application::{
-    InterceptMode, Krypton, McpSendPolicy, MessagePart, Redaction, SendRequest,
-    default_client_options,
+    InterceptMode, Krypton, McpSendPolicy, MessagePart, Redaction, SendRequest, SiteMapEndpoint,
+    SiteMapQuery, default_client_options,
 };
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery, WsDirection};
 use krypton_http_model::crlf_head;
@@ -16,7 +16,7 @@ use krypton_tls::{CA_CERT_FILE, CA_KEY_FILE, CertificateAuthority, default_ca_di
 use crate::output::{audit_line, exchange_line, timestamp};
 use crate::{
     ActionArg, AddRuleArgs, CaCommand, CaDir, ProxyArgs, ScopeCommand, SendArgs, SettingsCommand,
-    TrafficCommand,
+    SitemapCommand, TrafficCommand,
 };
 
 fn open(project: &Path) -> Result<Krypton> {
@@ -418,6 +418,114 @@ fn print_exchange(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub fn sitemap(project: &Path, command: SitemapCommand) -> Result<()> {
+    let app = open(project)?;
+    match command {
+        SitemapCommand::List { host, in_scope } => {
+            let endpoints = app.site_map(&SiteMapQuery {
+                host,
+                in_scope_only: in_scope,
+            })?;
+            if endpoints.is_empty() {
+                println!("No endpoints yet. Capture some traffic first.");
+            }
+            let mut origin = String::new();
+            for e in &endpoints {
+                let this = e.endpoint.key.origin();
+                if this != origin {
+                    println!("{this}");
+                    origin = this;
+                }
+                println!("{}", endpoint_line(e));
+            }
+        }
+        SitemapCommand::Show { id } => {
+            let detail = app.site_map_endpoint(id)?;
+            let e = &detail.endpoint.summary;
+            println!("{} {}{}", e.key.method, e.key.origin(), e.key.path);
+            println!(
+                "{}: {}",
+                if detail.in_scope {
+                    "In scope"
+                } else {
+                    "Out of scope"
+                },
+                detail.scope_explanation
+            );
+            println!(
+                "Seen {}, {} to {}",
+                plural(e.hits, "time"),
+                timestamp(e.first_seen),
+                timestamp(e.last_seen)
+            );
+            println!("Latest exchange: {}", e.last_exchange);
+            if !e.statuses.is_empty() {
+                println!("Status codes: {}", counts(&e.statuses));
+            }
+            if !e.content_types.is_empty() {
+                println!("Content types: {}", counts(&e.content_types));
+            }
+            println!();
+            if detail.endpoint.params.is_empty() {
+                println!("No parameters seen.");
+            } else {
+                println!("Parameters:");
+                for p in &detail.endpoint.params {
+                    println!("  {:<10} {}  ({}x)", p.location.as_str(), p.name, p.count);
+                }
+            }
+            println!();
+            println!("Raw URLs:");
+            for url in &detail.endpoint.sample_urls {
+                println!("  {url}");
+            }
+        }
+        SitemapCommand::Rebuild => {
+            let count = app.rebuild_site_map(&Actor::Cli)?;
+            println!("Rebuilt the site map from {count} exchanges.");
+        }
+    }
+    Ok(())
+}
+
+fn endpoint_line(e: &SiteMapEndpoint) -> String {
+    let s = &e.endpoint;
+    let mut line = format!(
+        "  {:>5}  {:<7} {}  {}",
+        s.id,
+        s.key.method,
+        s.key.path,
+        plural(s.hits, "hit")
+    );
+    if !s.statuses.is_empty() {
+        let codes: Vec<String> = s.statuses.iter().map(|(c, _)| c.to_string()).collect();
+        line.push_str(&format!("  status {}", codes.join(",")));
+    }
+    if s.param_count > 0 {
+        line.push_str(&format!("  {}", plural(s.param_count, "param")));
+    }
+    if !e.in_scope {
+        line.push_str("  [out of scope]");
+    }
+    line
+}
+
+fn plural(n: u64, word: &str) -> String {
+    if n == 1 {
+        format!("1 {word}")
+    } else {
+        format!("{n} {word}s")
+    }
+}
+
+fn counts<T: std::fmt::Display>(items: &[(T, u64)]) -> String {
+    items
+        .iter()
+        .map(|(item, n)| format!("{item} ({n}x)"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn send(project: &Path, args: SendArgs) -> Result<()> {

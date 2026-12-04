@@ -140,6 +140,8 @@ fn tools_are_listed_with_schemas() {
             "get_recent_traffic",
             "get_request",
             "get_response",
+            "list_endpoints",
+            "get_endpoint",
             "get_websocket_messages",
             "send_request",
             "replay_exchange"
@@ -528,4 +530,40 @@ fn websocket_messages_are_listed_in_order_and_audited() {
     let entry = app.audit_log(1, 0).expect("audit").remove(0);
     assert_eq!(entry.action, "mcp.get_websocket_messages");
     assert_eq!(entry.target.as_deref(), Some(id.to_string().as_str()));
+}
+
+#[test]
+fn endpoints_are_listed_and_detailed() {
+    let (_dir, app, mut server) = setup();
+    app.add_scope_rule(
+        &Actor::Cli,
+        ScopeRule::include(HostMatcher::exact("shop.test").expect("host")),
+    )
+    .expect("scope");
+
+    let list = call(&mut server, "list_endpoints", json!({}));
+    assert_eq!(list["isError"], false);
+    let page = &list["structuredContent"];
+    assert_eq!(page["total"], 1);
+    assert!(page["next_offset"].is_null());
+    let endpoint = &page["endpoints"][0];
+    assert_eq!(endpoint["origin"], "http://shop.test");
+    assert_eq!(
+        (endpoint["method"].as_str(), endpoint["path"].as_str()),
+        (Some("GET"), Some("/cart"))
+    );
+    assert_eq!(endpoint["in_scope"], true);
+
+    let id = endpoint["endpoint_id"].clone();
+    let detail = call(&mut server, "get_endpoint", json!({ "endpoint_id": id }));
+    let detail = &detail["structuredContent"];
+    assert_eq!(detail["sample_urls"][0], "http://shop.test/cart");
+    assert!(detail["notice"].is_string());
+    assert!(detail["scope_explanation"].is_string());
+
+    let missing = call(&mut server, "get_endpoint", json!({ "endpoint_id": 999 }));
+    assert_eq!(missing["isError"], true);
+    let entry = app.audit_log(1, 0).expect("audit").remove(0);
+    assert_eq!(entry.action, "mcp.get_endpoint");
+    assert_eq!(entry.target.as_deref(), Some("endpoint 999"));
 }
