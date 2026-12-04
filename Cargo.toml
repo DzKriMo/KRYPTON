@@ -21,6 +21,7 @@ krypton-proxy = { path = "crates/proxy" }
 krypton-application = { path = "crates/application" }
 krypton-mcp-server = { path = "crates/mcp-server" }
 krypton-tls = { path = "crates/tls" }
+krypton-codec = { path = "crates/codec" }
 
 anyhow = "1.0"
 aws-lc-rs = "1"
@@ -28,6 +29,7 @@ base64 = "0.23"
 bytes = "1"
 clap = { version = "4.6", features = ["derive", "env"] }
 dirs = "7"
+flate2 = "1"
 h2 = "0.4"
 http = "1"
 httparse = "1.10"
