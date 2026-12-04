@@ -9,10 +9,15 @@ publish.workspace = true
 
 [dependencies]
 krypton-http-model.workspace = true
+krypton-tls.workspace = true
 time.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
 tracing.workspace = true
 url.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
 
 [lints]
 workspace = true

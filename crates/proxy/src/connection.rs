@@ -1,26 +1,47 @@
 //! One client connection: read requests, forward them, record them.
+//!
+//! The same request loop runs on plain client connections and inside
+//! intercepted TLS tunnels. The only difference is how a request target is
+//! turned into an upstream server, which [`Mode`] decides.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
 use krypton_http_model::{Framing, RequestHead, parse_request_head, parse_response_head};
+use krypton_tls::rustls::ClientConfig;
+use krypton_tls::rustls::pki_types::ServerName;
 use time::OffsetDateTime;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
+use tokio_rustls::{TlsAcceptor, TlsConnector};
 use tracing::debug;
 use url::{Host, Url};
 
-use crate::Context;
 use crate::capture::{Capture, CapturedExchange};
 use crate::io::{read_head, relay_body, send_error, timed};
+use crate::stream::{BoxStream, Prefixed};
+use crate::{Context, Intercept};
 
-type Client = BufReader<TcpStream>;
-type Upstream = BufReader<TcpStream>;
+type Conn = BufReader<BoxStream>;
+
+const ESTABLISHED: &[u8] = b"HTTP/1.1 200 Connection Established\r\n\r\n";
+
+/// How request targets on a client connection are resolved.
+enum Mode {
+    /// Ordinary proxy use: requests carry absolute `http://` URLs.
+    Proxy,
+    /// Inside an intercepted CONNECT tunnel: requests carry origin-form
+    /// targets for one fixed HTTPS server.
+    Intercepted(Arc<Origin>),
+}
 
 pub async fn serve(stream: TcpStream, context: Arc<Context>) {
+    session(BufReader::new(Box::new(stream)), Mode::Proxy, &context).await;
+}
+
+async fn session(mut client: Conn, mode: Mode, context: &Context) {
     let config = &context.config;
-    let mut client = BufReader::new(stream);
     loop {
         let head_bytes =
             match read_head(&mut client, config.max_head_bytes, config.idle_timeout).await {
@@ -42,23 +63,32 @@ pub async fn serve(stream: TcpStream, context: Arc<Context>) {
         };
 
         if head.method.eq_ignore_ascii_case("CONNECT") {
-            tunnel(client, head, head_bytes, &context).await;
+            match mode {
+                Mode::Proxy => tunnel(client, head, head_bytes, context).await,
+                Mode::Intercepted(_) => {
+                    let message = "CONNECT is not allowed inside an intercepted tunnel";
+                    let _ = send_error(client.get_mut(), 400, message).await;
+                }
+            }
             return;
         }
-        if !forward(&mut client, head, head_bytes, &context).await {
+
+        let destination = match &mode {
+            Mode::Proxy => Destination::from_absolute(&head.target),
+            Mode::Intercepted(origin) => Destination::within(origin, &head.target),
+        };
+        let destination = match destination {
+            Ok(d) => d,
+            Err(message) => {
+                // Not something the proxy can forward, so nothing to record.
+                let _ = send_error(client.get_mut(), 400, &message).await;
+                return;
+            }
+        };
+        if !forward(&mut client, head, head_bytes, destination, context).await {
             return;
         }
     }
-}
-
-/// Where an absolute-form request should go, and what to send there.
-struct Destination {
-    host: String,
-    port: u16,
-    addr: ConnectAddr,
-    /// The request target rewritten to origin form, taken byte for byte
-    /// from the client's target (no normalization).
-    origin_form: String,
 }
 
 enum ConnectAddr {
@@ -72,6 +102,48 @@ impl ConnectAddr {
             ConnectAddr::Name(name, port) => TcpStream::connect((name.as_str(), *port)).await,
             ConnectAddr::Ip(addr) => TcpStream::connect(addr).await,
         }
+    }
+}
+
+/// An upstream server and how to reach it.
+struct Origin {
+    /// Host as it appears in URLs; IPv6 addresses keep their brackets.
+    host: String,
+    port: u16,
+    addr: ConnectAddr,
+    /// Set for HTTPS origins: the name to verify and the client settings.
+    tls: Option<(ServerName<'static>, Arc<ClientConfig>)>,
+}
+
+impl Origin {
+    async fn connect(&self, context: &Context) -> Result<BoxStream, Failure> {
+        let config = &context.config;
+        let (host, port) = (&self.host, self.port);
+        let tcp = match timed(config.connect_timeout, self.addr.connect()).await {
+            Ok(tcp) => tcp,
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                return Err(Failure::reply(
+                    504,
+                    format!("timed out connecting to {host}:{port}"),
+                ));
+            }
+            Err(e) => {
+                return Err(Failure::reply(
+                    502,
+                    format!("could not connect to {host}:{port}: {e}"),
+                ));
+            }
+        };
+        let Some((name, tls_config)) = &self.tls else {
+            return Ok(Box::new(tcp));
+        };
+        let connector = TlsConnector::from(Arc::clone(tls_config));
+        let tls = timed(config.connect_timeout, connector.connect(name.clone(), tcp))
+            .await
+            .map_err(|e| {
+                Failure::reply(502, format!("TLS handshake with {host}:{port} failed: {e}"))
+            })?;
+        Ok(Box::new(tls))
     }
 }
 
@@ -102,8 +174,19 @@ fn parse_authority(
     Ok((host, port, addr))
 }
 
+/// Where one request goes.
+struct Destination {
+    origin: Arc<Origin>,
+    /// The request target to send upstream, taken byte for byte from the
+    /// client (no normalization).
+    origin_form: String,
+    /// The full URL, as recorded in history.
+    url: String,
+}
+
 impl Destination {
-    fn from_target(target: &str) -> Result<Self, String> {
+    /// For ordinary proxy requests in absolute form.
+    fn from_absolute(target: &str) -> Result<Self, String> {
         let rest = target
             .get(..7)
             .filter(|scheme| scheme.eq_ignore_ascii_case("http://"))
@@ -123,10 +206,34 @@ impl Destination {
         };
         let (host, port, addr) = parse_authority(authority, Some(80))?;
         Ok(Self {
-            host,
-            port,
-            addr,
+            origin: Arc::new(Origin {
+                host,
+                port,
+                addr,
+                tls: None,
+            }),
             origin_form,
+            url: target.to_string(),
+        })
+    }
+
+    /// For requests inside an intercepted tunnel to `origin`.
+    fn within(origin: &Arc<Origin>, target: &str) -> Result<Self, String> {
+        if !(target.starts_with('/') || target == "*") {
+            return Err(format!(
+                "expected an origin-form request target inside the tunnel, got `{target}`"
+            ));
+        }
+        let port = if origin.port == 443 {
+            String::new()
+        } else {
+            format!(":{}", origin.port)
+        };
+        let path = if target == "*" { "" } else { target };
+        Ok(Self {
+            origin: Arc::clone(origin),
+            origin_form: target.to_string(),
+            url: format!("https://{}{port}{path}", origin.host),
         })
     }
 }
@@ -178,28 +285,20 @@ enum Done {
     /// another request.
     Complete { keep_alive: bool },
     /// The origin switched protocols. Both sides should now be spliced.
-    Upgraded { upstream: Upstream },
+    Upgraded { upstream: Conn },
 }
 
-/// Forwards one plain HTTP request. Returns whether to keep reading
-/// requests from this client.
+/// Forwards one request. Returns whether to keep reading requests from
+/// this client.
 async fn forward(
-    client: &mut Client,
+    client: &mut Conn,
     head: RequestHead,
     head_bytes: Vec<u8>,
+    destination: Destination,
     context: &Context,
 ) -> bool {
     let started_at = OffsetDateTime::now_utc();
     let clock = Instant::now();
-
-    let destination = match Destination::from_target(&head.target) {
-        Ok(d) => d,
-        Err(message) => {
-            // Not proxy traffic, so nothing to record.
-            let _ = send_error(client.get_mut(), 400, &message).await;
-            return false;
-        }
-    };
 
     let mut recording = Recording::new(context.config.max_capture_bytes);
     recording.request.push(&head_bytes);
@@ -219,7 +318,7 @@ async fn forward(
     } = recording;
 
     let (keep_alive, upgraded, error) = match outcome {
-        Ok(Done::Complete { keep_alive, .. }) => (keep_alive, None, None),
+        Ok(Done::Complete { keep_alive }) => (keep_alive, None, None),
         Ok(Done::Upgraded { upstream }) => (false, Some(upstream), None),
         Err(failure) => {
             if let Some(code) = failure.reply {
@@ -235,9 +334,9 @@ async fn forward(
             started_at,
             duration: clock.elapsed(),
             method: head.method.clone(),
-            target: head.target.clone(),
-            host: destination.host.clone(),
-            port: destination.port,
+            target: destination.url,
+            host: destination.origin.host.clone(),
+            port: destination.origin.port,
             protocol: head.version.as_str().to_string(),
             request: request.finish(),
             response: (!response.is_empty()).then(|| response.finish()),
@@ -274,7 +373,7 @@ impl Recording {
 }
 
 async fn exchange(
-    client: &mut Client,
+    client: &mut Conn,
     head: &RequestHead,
     head_bytes: &[u8],
     destination: &Destination,
@@ -286,27 +385,7 @@ async fn exchange(
         .framing()
         .map_err(|e| Failure::reply(400, e.to_string()))?;
 
-    let stream = tokio::time::timeout(config.connect_timeout, destination.addr.connect())
-        .await
-        .map_err(|_| {
-            Failure::reply(
-                504,
-                format!(
-                    "timed out connecting to {}:{}",
-                    destination.host, destination.port
-                ),
-            )
-        })?
-        .map_err(|e| {
-            Failure::reply(
-                502,
-                format!(
-                    "could not connect to {}:{}: {e}",
-                    destination.host, destination.port
-                ),
-            )
-        })?;
-    let mut upstream = BufReader::new(stream);
+    let mut upstream = BufReader::new(destination.origin.connect(context).await?);
 
     let upstream_error =
         |e: std::io::Error| Failure::reply(502, format!("forwarding request failed: {e}"));
@@ -377,12 +456,9 @@ async fn exchange(
     }
 }
 
-/// Handles CONNECT by opening a blind tunnel.
-async fn tunnel(mut client: Client, head: RequestHead, head_bytes: Vec<u8>, context: &Context) {
-    let started_at = OffsetDateTime::now_utc();
-    let clock = Instant::now();
-    let config = &context.config;
-
+/// Handles CONNECT: intercepts the tunnel if interception is configured
+/// and the policy allows it for this host, otherwise opens a blind tunnel.
+async fn tunnel(mut client: Conn, head: RequestHead, head_bytes: Vec<u8>, context: &Context) {
     let (host, port, addr) = match parse_authority(&head.target, None) {
         Ok(parts) => parts,
         Err(message) => {
@@ -390,10 +466,63 @@ async fn tunnel(mut client: Client, head: RequestHead, head_bytes: Vec<u8>, cont
             return;
         }
     };
+    let tunnel = Tunnel {
+        started_at: OffsetDateTime::now_utc(),
+        clock: Instant::now(),
+        head,
+        head_bytes,
+        host,
+        port,
+    };
 
-    let mut request = Capture::new(config.max_capture_bytes);
-    request.push(&head_bytes);
-    let connected = match timed(config.connect_timeout, addr.connect()).await {
+    match context
+        .intercept
+        .as_ref()
+        .filter(|i| i.policy.should_intercept(&tunnel.host, tunnel.port))
+    {
+        Some(intercept) => intercept_tunnel(client, tunnel, addr, intercept, context).await,
+        None => blind_tunnel(client, tunnel, addr, context).await,
+    }
+}
+
+/// A CONNECT request being handled.
+struct Tunnel {
+    started_at: OffsetDateTime,
+    clock: Instant,
+    head: RequestHead,
+    head_bytes: Vec<u8>,
+    host: String,
+    port: u16,
+}
+
+impl Tunnel {
+    async fn record(&self, context: &Context, status: Option<u16>, error: Option<String>) {
+        let mut request = Capture::new(context.config.max_capture_bytes);
+        request.push(&self.head_bytes);
+        record(
+            context,
+            CapturedExchange {
+                started_at: self.started_at,
+                duration: self.clock.elapsed(),
+                method: self.head.method.clone(),
+                target: self.head.target.clone(),
+                host: self.host.clone(),
+                port: self.port,
+                protocol: self.head.version.as_str().to_string(),
+                request: request.finish(),
+                response: None,
+                status,
+                error,
+                tunnel: true,
+            },
+        )
+        .await;
+    }
+}
+
+async fn blind_tunnel(mut client: Conn, tunnel: Tunnel, addr: ConnectAddr, context: &Context) {
+    let (host, port) = (&tunnel.host, tunnel.port);
+    let connected = match timed(context.config.connect_timeout, addr.connect()).await {
         Ok(stream) => Ok(stream),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
             Err((504, format!("timed out connecting to {host}:{port}")))
@@ -401,9 +530,8 @@ async fn tunnel(mut client: Client, head: RequestHead, head_bytes: Vec<u8>, cont
         Err(e) => Err((502, format!("could not connect to {host}:{port}: {e}"))),
     };
 
-    let established = b"HTTP/1.1 200 Connection Established\r\n\r\n";
-    let (mut upstream, status, error) = match connected {
-        Ok(stream) => match client.get_mut().write_all(established).await {
+    let (upstream, status, error) = match connected {
+        Ok(stream) => match client.get_mut().write_all(ESTABLISHED).await {
             Ok(()) => (Some(stream), Some(200), None),
             Err(e) => (None, None, Some(format!("client went away: {e}"))),
         },
@@ -412,31 +540,77 @@ async fn tunnel(mut client: Client, head: RequestHead, head_bytes: Vec<u8>, cont
             (None, Some(code), Some(message))
         }
     };
+    tunnel.record(context, status, error).await;
 
-    record(
-        context,
-        CapturedExchange {
-            started_at,
-            duration: clock.elapsed(),
-            method: head.method.clone(),
-            target: head.target.clone(),
-            host,
-            port,
-            protocol: head.version.as_str().to_string(),
-            request: request.finish(),
-            response: None,
-            status,
-            error,
-            tunnel: true,
-        },
-    )
-    .await;
-
-    if let Some(upstream) = upstream.as_mut() {
-        if let Err(e) = tokio::io::copy_bidirectional(&mut client, upstream).await {
+    if let Some(mut upstream) = upstream {
+        if let Err(e) = tokio::io::copy_bidirectional(&mut client, &mut upstream).await {
             debug!("tunnel ended: {e}");
         }
     }
+}
+
+/// Terminates the client's TLS with a certificate from the KRYPTON CA and
+/// runs the normal request loop inside, forwarding each request over a new
+/// verified TLS connection to the real server.
+///
+/// Individual requests are recorded as they complete. The CONNECT itself
+/// is only recorded when interception fails.
+async fn intercept_tunnel(
+    mut client: Conn,
+    tunnel: Tunnel,
+    addr: ConnectAddr,
+    intercept: &Intercept,
+    context: &Context,
+) {
+    let server_config = match intercept.interceptor.server_config(&tunnel.host) {
+        Ok(config) => config,
+        Err(e) => {
+            let message = format!("could not prepare interception: {e}");
+            let _ = send_error(client.get_mut(), 502, &message).await;
+            tunnel.record(context, Some(502), Some(message)).await;
+            return;
+        }
+    };
+    if let Err(e) = client.get_mut().write_all(ESTABLISHED).await {
+        debug!("client went away before the tunnel opened: {e}");
+        return;
+    }
+
+    let buffered = client.buffer().to_vec();
+    let raw = Prefixed::new(buffered, client.into_inner());
+    let acceptor = TlsAcceptor::from(server_config);
+    let tls = match timed(context.config.idle_timeout, acceptor.accept(raw)).await {
+        Ok(tls) => tls,
+        Err(e) => {
+            let message = format!(
+                "client TLS handshake failed: {e} (the client may not trust the KRYPTON CA)"
+            );
+            tunnel.record(context, Some(200), Some(message)).await;
+            return;
+        }
+    };
+
+    // Verify the upstream server under the name the client asked for, or
+    // the CONNECT host when the client sent no SNI.
+    let sni = tls.get_ref().1.server_name().map(str::to_string);
+    let name = sni.unwrap_or_else(|| tunnel.host.trim_matches(['[', ']']).to_string());
+    let server_name = match ServerName::try_from(name) {
+        Ok(name) => name,
+        Err(e) => {
+            let message = format!("invalid server name: {e}");
+            tunnel.record(context, Some(200), Some(message)).await;
+            return;
+        }
+    };
+
+    let origin = Arc::new(Origin {
+        host: tunnel.host,
+        port: tunnel.port,
+        addr,
+        tls: Some((server_name, intercept.interceptor.upstream_config())),
+    });
+    let client: Conn = BufReader::new(Box::new(tls));
+    Box::pin(session(client, Mode::Intercepted(origin), context)).await;
 }
 
 /// Hands an exchange to the sink on a blocking thread and waits for it, so
@@ -454,27 +628,20 @@ mod tests {
 
     #[test]
     fn origin_form_is_taken_verbatim() {
-        let d =
-            Destination::from_target("http://Example.com:8080/a/../b%2f?q=1#frag").expect("valid");
+        let d = Destination::from_absolute("http://Example.com:8080/a/../b%2f?q=1#frag")
+            .expect("valid");
         assert_eq!(d.origin_form, "/a/../b%2f?q=1");
-        assert_eq!(d.host, "example.com");
-        assert_eq!(d.port, 8080);
+        assert_eq!(d.origin.host, "example.com");
+        assert_eq!(d.origin.port, 8080);
+        assert_eq!(d.url, "http://Example.com:8080/a/../b%2f?q=1#frag");
 
+        let origin_form = |t: &str| Destination::from_absolute(t).expect("valid").origin_form;
+        assert_eq!(origin_form("http://a.test"), "/");
+        assert_eq!(origin_form("HTTP://a.test?x"), "/?x");
         assert_eq!(
-            Destination::from_target("http://a.test")
+            Destination::from_absolute("http://[::1]/")
                 .expect("valid")
-                .origin_form,
-            "/"
-        );
-        assert_eq!(
-            Destination::from_target("HTTP://a.test?x")
-                .expect("valid")
-                .origin_form,
-            "/?x"
-        );
-        assert_eq!(
-            Destination::from_target("http://[::1]/")
-                .expect("valid")
+                .origin
                 .host,
             "[::1]"
         );
@@ -482,10 +649,37 @@ mod tests {
 
     #[test]
     fn non_proxy_targets_are_rejected() {
-        assert!(Destination::from_target("/just/a/path").is_err());
-        assert!(Destination::from_target("https://a.test/").is_err());
-        assert!(Destination::from_target("http://user:pw@a.test/").is_err());
-        assert!(Destination::from_target("http:///nohost").is_err());
+        assert!(Destination::from_absolute("/just/a/path").is_err());
+        assert!(Destination::from_absolute("https://a.test/").is_err());
+        assert!(Destination::from_absolute("http://user:pw@a.test/").is_err());
+        assert!(Destination::from_absolute("http:///nohost").is_err());
+    }
+
+    #[test]
+    fn intercepted_targets_build_https_urls() {
+        let (host, port, addr) = parse_authority("shop.test:443", None).expect("authority");
+        let origin = Arc::new(Origin {
+            host,
+            port,
+            addr,
+            tls: None,
+        });
+        let d = Destination::within(&origin, "/cart?x=1").expect("valid");
+        assert_eq!(d.url, "https://shop.test/cart?x=1");
+        assert_eq!(d.origin_form, "/cart?x=1");
+        assert!(Destination::within(&origin, "http://other.test/").is_err());
+
+        let (host, port, addr) = parse_authority("shop.test:8443", None).expect("authority");
+        let origin = Arc::new(Origin {
+            host,
+            port,
+            addr,
+            tls: None,
+        });
+        assert_eq!(
+            Destination::within(&origin, "/").expect("valid").url,
+            "https://shop.test:8443/"
+        );
     }
 
     #[test]

@@ -207,3 +207,25 @@ fn page_size_is_clamped() {
         .expect("search");
     assert_eq!(huge.len(), 3);
 }
+
+#[test]
+fn interception_follows_scope_unless_told_otherwise() {
+    use krypton_application::InterceptMode;
+    use krypton_scope::PathPrefix;
+
+    let (_dir, app) = project();
+    let scoped = app.intercept_policy(InterceptMode::InScope);
+    let everything = app.intercept_policy(InterceptMode::All);
+    assert!(!scoped.should_intercept("shop.test", 443));
+    assert!(everything.should_intercept("shop.test", 443));
+
+    app.add_scope_rule(
+        &Actor::Cli,
+        ScopeRule::include(HostMatcher::exact("shop.test").expect("host"))
+            .with_path(PathPrefix::parse("/api").expect("path")),
+    )
+    .expect("add");
+    assert!(scoped.should_intercept("shop.test", 443));
+    assert!(!scoped.should_intercept("other.test", 443));
+    assert!(!scoped.should_intercept("[::1]", 443));
+}

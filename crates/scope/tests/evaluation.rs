@@ -372,3 +372,17 @@ fn rules_round_trip_through_json() {
     let bad = json.replace("/internal", "/x/../y");
     assert!(serde_json::from_str::<ScopeRule>(&bad).is_err());
 }
+
+#[test]
+fn origin_coverage_ignores_paths_but_not_whole_host_excludes() {
+    let target = |url: &str| krypton_scope::Target::parse(url).expect("parse");
+    let p = policy(vec![
+        ScopeRule::include(exact("shop.test")).with_path(path("/api")),
+        ScopeRule::exclude(exact("shop.test")).with_path(path("/api/admin")),
+        ScopeRule::include(exact("old.test")),
+        ScopeRule::exclude(exact("old.test")),
+    ]);
+    assert!(p.covers_origin(&target("https://shop.test/")));
+    assert!(!p.covers_origin(&target("https://other.test/")));
+    assert!(!p.covers_origin(&target("https://old.test/")));
+}

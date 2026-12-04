@@ -4,9 +4,12 @@
 //!
 //! * Plain HTTP requests in absolute form (`GET http://host/path`) are
 //!   forwarded to the origin and both directions are captured.
-//! * `CONNECT` requests are tunnelled without inspection. The tunnel is
-//!   recorded but its contents are not, because HTTPS interception needs
-//!   the CA workflow described in `docs/architecture/tls-trust-model.md`.
+//! * `CONNECT` requests are intercepted when an [`Interceptor`] is set and
+//!   the [`InterceptPolicy`] allows the host: the proxy terminates TLS with
+//!   a certificate from the local CA, forwards each request over a new
+//!   verified TLS connection and records it like any other. Otherwise the
+//!   tunnel is blind: recorded, but its contents are not. See
+//!   `docs/architecture/tls-trust-model.md`.
 //! * Protocol upgrades (`101 Switching Protocols`, for example WebSocket)
 //!   are recorded up to the handshake and then relayed untouched.
 //!
@@ -16,6 +19,7 @@
 mod capture;
 mod connection;
 mod io;
+mod stream;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -27,6 +31,13 @@ use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 
 pub use capture::{CaptureSink, CapturedExchange, CapturedMessage};
+pub use krypton_tls::Interceptor;
+
+/// Decides which CONNECT tunnels are intercepted. Hosts it rejects get a
+/// blind tunnel.
+pub trait InterceptPolicy: Send + Sync + 'static {
+    fn should_intercept(&self, host: &str, port: u16) -> bool;
+}
 
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
@@ -57,14 +68,20 @@ impl Default for ProxyConfig {
     }
 }
 
+pub(crate) struct Intercept {
+    pub interceptor: Arc<Interceptor>,
+    pub policy: Arc<dyn InterceptPolicy>,
+}
+
 pub(crate) struct Context {
     pub config: ProxyConfig,
     pub sink: Arc<dyn CaptureSink>,
+    pub intercept: Option<Intercept>,
 }
 
 pub struct Proxy {
     listener: TcpListener,
-    context: Arc<Context>,
+    context: Context,
 }
 
 impl Proxy {
@@ -72,8 +89,26 @@ impl Proxy {
         let listener = TcpListener::bind(config.listen).await?;
         Ok(Self {
             listener,
-            context: Arc::new(Context { config, sink }),
+            context: Context {
+                config,
+                sink,
+                intercept: None,
+            },
         })
+    }
+
+    /// Turns on HTTPS interception for CONNECT tunnels that `policy`
+    /// accepts.
+    pub fn with_interception(
+        mut self,
+        interceptor: Arc<Interceptor>,
+        policy: Arc<dyn InterceptPolicy>,
+    ) -> Self {
+        self.context.intercept = Some(Intercept {
+            interceptor,
+            policy,
+        });
+        self
     }
 
     pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
@@ -83,6 +118,7 @@ impl Proxy {
     /// Accepts connections until `shutdown` completes, then gives open
     /// connections `shutdown_grace` to finish.
     pub async fn run(self, shutdown: impl Future<Output = ()>) -> std::io::Result<()> {
+        let context = Arc::new(self.context);
         let mut tasks = JoinSet::new();
         tokio::pin!(shutdown);
         loop {
@@ -90,7 +126,7 @@ impl Proxy {
                 () = &mut shutdown => break,
                 accepted = self.listener.accept() => match accepted {
                     Ok((stream, peer)) => {
-                        let context = Arc::clone(&self.context);
+                        let context = Arc::clone(&context);
                         tasks.spawn(async move {
                             connection::serve(stream, context).await;
                             debug!(%peer, "client connection closed");
@@ -107,7 +143,7 @@ impl Proxy {
             }
         }
 
-        let grace = self.context.config.shutdown_grace;
+        let grace = context.config.shutdown_grace;
         info!(
             open = tasks.len(),
             "proxy stopping, waiting up to {grace:?} for open connections"

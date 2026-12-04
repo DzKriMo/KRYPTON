@@ -5,8 +5,10 @@
 //! here is enforced for every client.
 
 mod capture;
+mod intercept;
 mod service;
 
+pub use intercept::InterceptMode;
 pub use service::{
     AppError, Krypton, MessagePart, MessageView, Overview, Redaction, SENSITIVE_HEADERS,
 };

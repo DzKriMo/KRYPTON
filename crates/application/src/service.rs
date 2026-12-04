@@ -5,7 +5,7 @@ use krypton_domain::{
     Actor, AuditEvent, AuditOutcome, ExchangeId, ExchangeRecord, ProjectInfo, TrafficQuery,
 };
 use krypton_http_model::redact_headers;
-use krypton_proxy::CaptureSink;
+use krypton_proxy::{CaptureSink, InterceptPolicy};
 use krypton_scope::{Decision, RuleError, ScopePolicy, ScopeRule, TargetError};
 use krypton_storage::{Store, StoreError};
 use serde::Serialize;
@@ -13,6 +13,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::capture::ProxyRecorder;
+use crate::intercept::{InterceptMode, ScopeInterception};
 
 /// Headers whose values are hidden unless the caller explicitly asks to
 /// see them.
@@ -228,6 +229,12 @@ impl Krypton {
     /// A sink that stores what the proxy captures in this project.
     pub fn capture_sink(&self) -> Arc<dyn CaptureSink> {
         Arc::new(ProxyRecorder::new(Arc::clone(&self.store)))
+    }
+
+    /// Decides which HTTPS tunnels the proxy decrypts, using this
+    /// project's scope.
+    pub fn intercept_policy(&self, mode: InterceptMode) -> Arc<dyn InterceptPolicy> {
+        Arc::new(ScopeInterception::new(Arc::clone(&self.store), mode))
     }
 
     // Audit ---------------------------------------------------------------

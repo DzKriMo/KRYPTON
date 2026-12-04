@@ -101,6 +101,20 @@ impl ScopePolicy {
         decision(Verdict::NotIncluded, None, explanation)
     }
 
+    /// Whether any URL on this target's origin (scheme, host and port) could
+    /// be in scope, ignoring the path. Used to decide whether to intercept a
+    /// TLS tunnel before any request inside it is known.
+    pub fn covers_origin(&self, target: &Target) -> bool {
+        let included = self
+            .rules
+            .iter()
+            .any(|r| r.action == RuleAction::Include && matches_origin(r, target));
+        let excluded = self.rules.iter().any(|r| {
+            r.action == RuleAction::Exclude && r.path.is_none() && matches_origin(r, target)
+        });
+        included && !excluded
+    }
+
     pub fn evaluate_url(&self, url: &str) -> Result<Decision, TargetError> {
         Target::parse(url).map(|t| self.evaluate(&t))
     }
