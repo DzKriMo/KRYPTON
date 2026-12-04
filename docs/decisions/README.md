@@ -1,0 +1,11 @@
+# Architecture decision records
+
+Each file records one decision: the context, what was chosen and what it
+costs. Records are not edited after they are accepted. If a decision
+changes, add a new record that supersedes the old one.
+
+| No. | Title | Status |
+| --- | ----- | ------ |
+| [0001](0001-http-proxy-architecture.md) | HTTP proxy built on a hand-written HTTP/1.x relay | Accepted |
+| [0002](0002-project-storage.md) | SQLite for metadata, files for message bytes | Accepted |
+| [0003](0003-mcp-server.md) | Minimal MCP server without an SDK, stdio first | Accepted |

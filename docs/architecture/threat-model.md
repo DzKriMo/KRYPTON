@@ -1,0 +1,36 @@
+# Threat model (initial)
+
+KRYPTON handles hostile input by design: it talks to applications that
+may be malicious and stores whatever they send. This page lists what we
+defend against and where. It will grow with the code.
+
+## Assets
+
+- Captured traffic, which often contains session cookies, tokens and
+  personal data.
+- Scope rules, which define what a user is allowed to test.
+- The audit log, which shows what was done and by whom.
+- The future TLS CA private key.
+
+## Threats and current mitigations
+
+| Threat | Mitigation today |
+| ------ | ---------------- |
+| Malformed or hostile HTTP messages crash or confuse the proxy | Head size limit, header count limit, strict framing rules, idle timeouts, no `unsafe` code |
+| Request smuggling through the proxy | Ambiguous framing is refused before forwarding; bodies are relayed by the same framing the proxy parsed |
+| Proxy exposed to the network | Binds to loopback by default; other addresses need `--allow-remote` |
+| Memory exhaustion from large bodies | Bodies are streamed; only the first `max_capture_bytes` of each message is kept |
+| Scope bypass with encodings, dot segments, alternate IP forms or redirects | WHATWG URL parsing, conservative handling of ambiguous paths, redirects judged by destination; covered by tests |
+| Credentials leaking from history | Credential headers redacted on display and in MCP output by default; revealing them is audited |
+| Prompt injection in captured content steering an AI client | MCP tools are read-only, content is labelled untrusted, and nothing an AI client sends can change scope or settings |
+| Unaudited access through MCP | Every tool call is logged; a call that cannot be logged returns no data |
+| Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |
+| Path traversal through stored blobs | Blob paths are built from typed UUIDs only |
+
+## Not yet addressed
+
+- Response bodies can contain secrets; only headers are redacted.
+- Project export and import (archive traversal, decompression bombs).
+- Protocol parser fuzzing.
+- Plugin sandboxing, OAST and remote MCP transports, which do not exist
+  yet.

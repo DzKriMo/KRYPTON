@@ -1,0 +1,78 @@
+# Architecture
+
+This is a short map of the code as it exists. The longer target design is
+in the [specification](docs/specification-v0.1.md), and individual choices
+are recorded in [docs/decisions](docs/decisions).
+
+## One engine, several clients
+
+```
+   krypton CLI        MCP client (stdio)       desktop app (later)
+        |                    |                         |
+        +--------------------+-------------------------+
+                             |
+                   crates/application   (Krypton)
+                             |
+        +----------+---------+---------+-------------+
+        |          |                   |             |
+     scope     storage              proxy       http-model
+                   |
+             SQLite + blobs/
+```
+
+Clients never talk to storage or engines directly. They call methods on
+`krypton_application::Krypton`. That is where scope rules are applied,
+where redaction happens and where audit events are written, so a rule
+added there holds for every client at once.
+
+## Crates
+
+**domain** holds plain data: typed ids, exchange records, traffic queries,
+audit events. No I/O and no dependencies on other KRYPTON crates.
+
+**scope** parses rules and evaluates targets. URLs go through the WHATWG
+parser, so alternate IP notations, IDNA hosts, userinfo tricks and dot
+segments are normalized before matching. Where a path could still be read
+more than one way, includes must match every reading and excludes win on
+any reading. Redirects are judged on their destination alone.
+
+**http-model** parses HTTP/1.x heads with `httparse`, works out where a
+body ends (RFC 9112 section 6.3) and redacts header values. It never
+rebuilds a message from parsed parts.
+
+**storage** owns the project directory. Metadata and indexes live in
+`krypton.db` (SQLite, WAL mode). Raw message bytes live in `blobs/`, one
+file per blob, written atomically. Migrations are numbered and tracked with
+`PRAGMA user_version`. The audit table rejects updates and deletes.
+
+**proxy** accepts connections on tokio, relays requests by their framing and
+hands each finished exchange to a `CaptureSink`. It knows nothing about
+projects or scope. See [ADR 0001](docs/decisions/0001-http-proxy-architecture.md).
+
+**application** implements `CaptureSink` for the proxy and exposes every
+operation clients need.
+
+**mcp-server** maps MCP tool calls onto application methods. See
+[ADR 0003](docs/decisions/0003-mcp-server.md).
+
+## Data flow for one proxied request
+
+1. The proxy reads the request head and checks framing. Ambiguous framing
+   (for example both `Transfer-Encoding` and `Content-Length`) is refused
+   with a 400 before anything is sent upstream.
+2. The request target is rewritten from absolute form to origin form by
+   slicing the client's bytes. Nothing else in the head changes.
+3. Body bytes are relayed as they arrive and copied into a capture buffer
+   up to the configured limit.
+4. The response is relayed the same way.
+5. The finished exchange goes to the sink on a blocking thread. The
+   application evaluates scope with the current policy, writes both
+   messages to the blob store and indexes the metadata.
+
+## Things that are deliberately missing
+
+- HTTPS interception. It needs a local CA and an explicit trust step; see
+  [the TLS trust model](docs/architecture/tls-trust-model.md).
+- HTTP/2. Needs its own spike before the proxy design is settled.
+- Anything that sends traffic on its own (Repeater, crawler, scanner).
+  Those will go through the application layer and the scope engine.

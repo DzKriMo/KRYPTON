@@ -1,0 +1,64 @@
+# Connecting Claude Code
+
+KRYPTON's MCP server runs over stdio. The client starts `krypton mcp serve`
+as a subprocess and talks to it on stdin and stdout.
+
+## Setup
+
+1. Build KRYPTON and make sure `krypton` is on your `PATH`, or use the full
+   path to the binary below.
+2. Create a project and capture some traffic (see the README).
+3. Register the server, pointing it at the project:
+
+   ```sh
+   claude mcp add krypton -e KRYPTON_PROJECT=/path/to/project -- krypton mcp serve
+   ```
+
+   Or add it to a project's `.mcp.json`:
+
+   ```json
+   {
+     "mcpServers": {
+       "krypton": {
+         "command": "krypton",
+         "args": ["mcp", "serve"],
+         "env": { "KRYPTON_PROJECT": "/path/to/project" }
+       }
+     }
+   }
+   ```
+
+   Check `claude mcp add --help` for the options your version supports.
+
+4. In Claude Code, run `/mcp` to confirm that `krypton` is connected.
+
+## Tools
+
+| Tool | What it returns |
+| ---- | --------------- |
+| `get_project_overview` | Project name, location, scope and traffic counts |
+| `get_scope` | Scope rules with plain-language descriptions |
+| `validate_target` | Whether a URL (or a redirect) is in scope, and why |
+| `search_traffic` | Exchange summaries filtered by host, method, status, URL text or scope |
+| `get_recent_traffic` | The latest exchange summaries |
+| `get_request` | Raw request of one exchange, credential headers redacted |
+| `get_response` | Raw response of one exchange, credential headers redacted |
+
+All tools are read-only. None of them can send traffic, change scope or
+reveal redacted values.
+
+## Checking what the client did
+
+Every tool call is in the audit log, tagged with the client name:
+
+```sh
+krypton audit
+```
+
+## Troubleshooting
+
+- **Server fails to start:** run `krypton --project /path/to/project status`
+  yourself. If that fails, the path is wrong or the project was not
+  created.
+- **Nothing in the logs:** stdout is reserved for protocol messages. Logs
+  go to stderr; set `KRYPTON_LOG=debug` for more detail.

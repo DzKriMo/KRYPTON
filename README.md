@@ -1,0 +1,102 @@
+# KRYPTON
+
+KRYPTON is an open-source workbench for testing the security of web
+applications. It is written in Rust and built around one engine that a
+desktop app, a command line tool and AI clients (through the Model Context
+Protocol) all share.
+
+The project is at an early stage. What works today is the first vertical
+slice from the [specification](docs/specification-v0.1.md): a capture proxy,
+project storage, scope rules, a CLI and a read-only MCP server. There is no
+desktop app, scanner or HTTPS interception yet. See [ROADMAP.md](ROADMAP.md).
+
+## What works
+
+- **Projects.** A project is a directory with a SQLite database and a blob
+  store for raw messages.
+- **Scope.** Include and exclude rules by host, domain, IP network, scheme,
+  port and path. Every decision comes with an explanation.
+- **Proxy.** An HTTP/1.x proxy that forwards plain HTTP and records both
+  sides byte for byte. HTTPS goes through as a `CONNECT` tunnel, which is
+  recorded but not inspected.
+- **Traffic history.** Search by host, method, status, URL text and scope.
+  Credential headers are redacted on display unless you ask to see them.
+- **Audit log.** Scope changes, proxy runs, revealed secrets and every MCP
+  tool call are written to an append-only log.
+- **MCP.** A stdio server with read-only tools for the project overview,
+  scope, target validation and captured traffic.
+
+## Building
+
+You need a stable Rust toolchain (1.85 or newer).
+
+```sh
+cargo build --release
+```
+
+The binary ends up at `target/release/krypton`.
+
+## Quick start
+
+```sh
+# Create a project and allow one test application.
+krypton init my-test
+cd my-test
+krypton scope add include --host app.local --port 8080
+krypton scope add exclude --host app.local --path /logout
+
+# Check what is in scope and why.
+krypton scope check http://app.local:8080/api/users
+
+# Run the proxy, then point your browser or curl at 127.0.0.1:8080.
+krypton proxy --listen 127.0.0.1:8081
+curl -x http://127.0.0.1:8081 http://app.local:8080/
+
+# Look at what was captured.
+krypton traffic list --in-scope
+krypton traffic show <id>
+krypton audit
+```
+
+Commands look for the project in the current directory. Use `--project` or
+the `KRYPTON_PROJECT` environment variable to point somewhere else.
+
+## Using it from Claude Code
+
+See [docs/mcp/claude-code.md](docs/mcp/claude-code.md). In short:
+
+```sh
+claude mcp add krypton -e KRYPTON_PROJECT=/path/to/my-test -- krypton mcp serve
+```
+
+## Only test what you are allowed to test
+
+KRYPTON is for testing applications you own or have written permission to
+test. Scope rules help you stay inside an engagement, but they are not
+permission. You are responsible for how you use the tool.
+
+## Repository layout
+
+```
+apps/cli              krypton command line tool
+crates/domain         shared types (no I/O)
+crates/scope          scope rules and evaluation
+crates/http-model     HTTP/1.x heads, framing, redaction
+crates/storage        SQLite metadata and blob store
+crates/proxy          capture proxy
+crates/application    services every client goes through
+crates/mcp-server     Model Context Protocol server
+docs/                 specification, architecture notes, decisions
+```
+
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how these fit together.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues go through
+[SECURITY.md](SECURITY.md), not public issues.
+
+## License
+
+Not chosen yet. The specification proposes Apache 2.0; until a LICENSE file
+is added, no license is granted.
