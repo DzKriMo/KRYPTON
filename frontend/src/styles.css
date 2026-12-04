@@ -407,6 +407,47 @@ textarea.editor {
   background: var(--panel);
 }
 
+ol.ws-messages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ol.ws-messages li {
+  border-top: 1px solid var(--line);
+  border-left: 3px solid transparent;
+}
+
+ol.ws-messages li.outgoing {
+  border-left-color: var(--accent);
+}
+
+ol.ws-messages li.incoming {
+  border-left-color: var(--warn);
+}
+
+.ws-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 4px 12px 0;
+}
+
+.ws-send {
+  border-top: 1px solid var(--line);
+  padding: 8px 12px 0;
+}
+
+.ws-send textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.ws-send .toolbar {
+  padding-left: 0;
+  padding-right: 0;
+}
+
 /* Scope */
 
 ul.rules {

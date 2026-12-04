@@ -23,7 +23,7 @@ use tokio::sync::oneshot;
 use crate::state::{AppState, RunningProxy};
 use crate::views::{
     AuditEntry, ExchangeDetail, ExchangeSummary, HeldView, InterceptView, Message, ProxyStatus,
-    RuleInput, RuleView, ScopeView, TrafficFilter,
+    RuleInput, RuleView, ScopeView, TrafficFilter, WebSocketView, WsMessageView,
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -133,6 +133,62 @@ pub async fn get_exchange(
     state: State<'_, AppState>,
 ) -> Result<ExchangeDetail> {
     detail(&state.app()?, parse_id(&id)?, reveal)
+}
+
+// WebSockets ---------------------------------------------------------------
+
+async fn websocket_view(
+    app: &Krypton,
+    state: &AppState,
+    id: ExchangeId,
+    limit: u32,
+    offset: u32,
+) -> Result<WebSocketView> {
+    let messages = app.websocket_messages(id, limit, offset).map_err(text)?;
+    let live = state
+        .proxy
+        .lock()
+        .await
+        .as_ref()
+        .is_some_and(|p| p.websockets.is_open(id.as_uuid()));
+    Ok(WebSocketView {
+        messages: messages.iter().map(WsMessageView::from).collect(),
+        total: app.websocket_message_count(id).map_err(text)?,
+        live,
+    })
+}
+
+#[tauri::command]
+pub async fn websocket_messages(
+    id: String,
+    limit: u32,
+    offset: u32,
+    state: State<'_, AppState>,
+) -> Result<WebSocketView> {
+    websocket_view(&state.app()?, &state, parse_id(&id)?, limit, offset).await
+}
+
+/// Sends a message to the server on a live connection. The application
+/// layer checks scope and writes the audit entry.
+#[tauri::command]
+pub async fn send_websocket_message(
+    id: String,
+    payload: String,
+    binary: bool,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    let app = state.app()?;
+    let id = parse_id(&id)?;
+    let websockets = state
+        .proxy
+        .lock()
+        .await
+        .as_ref()
+        .map(|p| p.websockets.clone())
+        .ok_or("The proxy is not running, so no connection is open.")?;
+    app.send_websocket_message(&ACTOR, &websockets, id, payload.into_bytes(), binary)
+        .await
+        .map_err(text)
 }
 
 // Scope --------------------------------------------------------------------
@@ -364,6 +420,7 @@ pub async fn start_proxy(
         )
         .map_err(text)?;
 
+        let websockets = proxy.websockets();
         let (stop, stopped) = oneshot::channel::<()>();
         let task = tauri::async_runtime::spawn(proxy.run(async {
             let _ = stopped.await;
@@ -371,6 +428,7 @@ pub async fn start_proxy(
         *running = Some(RunningProxy {
             address: bound,
             intercept,
+            websockets,
             stop,
             task,
         });

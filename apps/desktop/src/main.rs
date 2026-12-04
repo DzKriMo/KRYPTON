@@ -28,6 +28,8 @@ fn main() {
             commands::overview,
             commands::list_traffic,
             commands::get_exchange,
+            commands::websocket_messages,
+            commands::send_websocket_message,
             commands::get_scope,
             commands::add_scope_rule,
             commands::remove_scope_rule,

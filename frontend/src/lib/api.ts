@@ -49,9 +49,31 @@ export interface Message {
 export interface ExchangeDetail {
   summary: ExchangeSummary;
   request: Message | null;
-  /** The client's request before it was edited while held, if it was. */
+  /** The client's request, if it was changed before sending (edited while
+   * held, or a WebSocket compression offer removed). */
   originalRequest: Message | null;
   response: Message | null;
+}
+
+export interface WsMessage {
+  seq: number;
+  direction: "client_to_server" | "server_to_client";
+  kind: "text" | "binary" | "close" | "ping" | "pong" | "other";
+  text: string;
+  binary: boolean;
+  size: number;
+  storedTruncated: boolean;
+  displayTruncated: boolean;
+  compressed: boolean;
+  injected: boolean;
+  at: string;
+}
+
+export interface WebSocketView {
+  messages: WsMessage[];
+  total: number;
+  /** True while the connection is open through the running proxy. */
+  live: boolean;
 }
 
 export interface HoldRules {
@@ -144,6 +166,10 @@ export const api = {
   getExchange: (id: string, reveal = false) =>
     invoke<ExchangeDetail>("get_exchange", { id, reveal }),
 
+  websocketMessages: (id: string, limit: number, offset: number) =>
+    invoke<WebSocketView>("websocket_messages", { id, limit, offset }),
+  sendWebsocketMessage: (id: string, payload: string, binary: boolean) =>
+    invoke<void>("send_websocket_message", { id, payload, binary }),
   getScope: () => invoke<ScopeView>("get_scope"),
   addScopeRule: (rule: RuleInput) => invoke<number>("add_scope_rule", { rule }),
   removeScopeRule: (id: string) => invoke<number>("remove_scope_rule", { id }),

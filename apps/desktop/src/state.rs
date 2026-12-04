@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 use std::sync::Mutex;
 
-use krypton_application::{InterceptSession, Krypton};
+use krypton_application::{InterceptSession, Krypton, WebSocketRegistry};
 use tauri::async_runtime::JoinHandle;
 use tokio::sync::oneshot;
 
@@ -16,6 +16,8 @@ pub struct RunningProxy {
     pub address: SocketAddr,
     /// CA fingerprint when HTTPS interception is on.
     pub intercept: Option<String>,
+    /// Live WebSocket connections, for sending messages into them.
+    pub websockets: WebSocketRegistry,
     pub stop: oneshot::Sender<()>,
     pub task: JoinHandle<std::io::Result<()>>,
 }

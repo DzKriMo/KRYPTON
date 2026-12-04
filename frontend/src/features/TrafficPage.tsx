@@ -8,6 +8,7 @@ import {
   type TrafficFilter,
 } from "../lib/api";
 import { MessageView } from "./MessageView";
+import { WebSocketMessages } from "./WebSocketMessages";
 import type { RepeaterSeed } from "./RepeaterPage";
 
 const PAGE_SIZE = 200;
@@ -192,16 +193,19 @@ export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: Repeat
               <p className="muted small pad">Derived from {selected.summary.parent}</p>
             )}
             <MessageView
-              title={selected.originalRequest ? "Request (as sent, edited)" : "Request"}
+              title={selected.originalRequest ? "Request (as sent, changed)" : "Request"}
               message={selected.request}
             />
             {selected.originalRequest && (
               <MessageView
-                title="Original request (before editing)"
+                title="Original request (as the client sent it)"
                 message={selected.originalRequest}
               />
             )}
             <MessageView title="Response" message={selected.response} />
+            {selected.summary.status === 101 && (
+              <WebSocketMessages exchangeId={selected.summary.id} />
+            )}
           </>
         ) : (
           <p className="muted pad">Select an exchange to see it.</p>

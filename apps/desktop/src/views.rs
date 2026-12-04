@@ -2,7 +2,7 @@
 //! the TypeScript side does not need to know about Rust types.
 
 use krypton_application::MessageView;
-use krypton_domain::ExchangeRecord;
+use krypton_domain::{ExchangeRecord, WsMessage};
 use krypton_scope::ScopeRule;
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
@@ -92,6 +92,65 @@ pub struct ExchangeDetail {
     /// The client's request before a person edited it, if it was edited.
     pub original_request: Option<Message>,
     pub response: Option<Message>,
+}
+
+/// Most bytes of one WebSocket message sent to the window.
+const MAX_WS_DISPLAY_BYTES: usize = 64 * 1024;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WsMessageView {
+    pub seq: u64,
+    pub direction: String,
+    /// `text`, `binary`, `close`, `ping`, `pong` or `other`.
+    pub kind: String,
+    /// The payload as text. Invalid UTF-8 is replaced, and `binary` says so.
+    pub text: String,
+    pub binary: bool,
+    pub size: u64,
+    pub stored_truncated: bool,
+    pub display_truncated: bool,
+    pub compressed: bool,
+    pub injected: bool,
+    pub at: String,
+}
+
+impl From<&WsMessage> for WsMessageView {
+    fn from(m: &WsMessage) -> Self {
+        let shown = &m.payload[..m.payload.len().min(MAX_WS_DISPLAY_BYTES)];
+        // Close messages are shown as their code and reason rather than the
+        // two raw status bytes.
+        let (text, binary) = match m.close_status() {
+            Some((code, reason)) if reason.is_empty() => (format!("close code {code}"), false),
+            Some((code, reason)) => (format!("close code {code}: {reason}"), false),
+            None => (
+                String::from_utf8_lossy(shown).into_owned(),
+                std::str::from_utf8(shown).is_err(),
+            ),
+        };
+        Self {
+            seq: m.seq,
+            direction: m.direction.to_string(),
+            kind: m.kind().to_string(),
+            text,
+            binary,
+            size: m.size,
+            stored_truncated: m.truncated,
+            display_truncated: m.payload.len() > MAX_WS_DISPLAY_BYTES,
+            compressed: m.compressed,
+            injected: m.injected,
+            at: m.at.format(&Rfc3339).unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct WebSocketView {
+    pub messages: Vec<WsMessageView>,
+    pub total: u64,
+    /// True while the connection is open through the running proxy, so
+    /// messages can be sent into it.
+    pub live: bool,
 }
 
 #[derive(Serialize)]
