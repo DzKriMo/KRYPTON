@@ -10,3 +10,5 @@ changes, add a new record that supersedes the old one.
 | [0002](0002-project-storage.md) | SQLite for metadata, files for message bytes | Accepted |
 | [0003](0003-mcp-server.md) | Minimal MCP server without an SDK, stdio first | Accepted |
 | [0004](0004-http2-support.md) | HTTP/2 through the h2 crate, recorded as normalized messages | Accepted |
+| [0005](0005-intercept-and-edit.md) | Intercepting and editing requests in flight | Accepted |
+| [0006](0006-websockets.md) | WebSocket capture and sending | Accepted |

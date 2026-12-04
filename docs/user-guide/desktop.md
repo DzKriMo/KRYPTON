@@ -11,7 +11,7 @@ actor recorded as `desktop`.
 | Dashboard | Project counts; allow or stop MCP clients sending requests |
 | Proxy | Start and stop the proxy, turn on HTTPS decryption, create the CA |
 | Intercept | Hold matching requests, edit them, forward or drop them |
-| Traffic | Live list of captured exchanges with filters; view request and response; replay; open in Repeater |
+| Traffic | Live list of captured exchanges with filters; view request and response; replay; open in Repeater; WebSocket messages, and sending into a live connection |
 | Scope | Add and remove rules; check why a URL is in or out of scope, including redirects |
 | Repeater | Edit a raw request and send it to an in-scope target |
 | Audit log | Everything that changed the project or touched the network |
@@ -39,6 +39,24 @@ A request nobody decides on is dropped after 5 minutes, so nothing is sent
 without a decision. Turning intercept off forwards everything held,
 unchanged. Edited exchanges keep the original request next to what was
 sent, and every decision is in the audit log.
+
+## WebSockets
+
+Select a handshake (status 101) in Traffic to see its messages under the
+response, oldest first, with direction, kind and size. The list refreshes
+while the connection is open.
+
+While the connection is open through the running proxy and its handshake
+is in scope, a box under the messages sends your own message to the
+server, as if the client had sent it. Tick **Binary frame** to send it as
+binary. Sent messages are marked as sent from KRYPTON and written to the
+audit log.
+
+To record `ws://` traffic from a browser, turn on HTTPS decryption:
+browsers send it through `CONNECT` tunnels, which the proxy only looks
+inside when it decrypts that host.
+
+## Other details
 
 Captured content is always shown as text. The app never renders a
 response as a web page, because that content comes from the application

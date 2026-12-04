@@ -7,6 +7,17 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- WebSockets: messages in both directions are recorded against their
+  handshake exchange, with fragments joined and client payloads unmasked.
+  The desktop app shows them under the handshake and can send text or
+  binary messages into a live, in-scope connection (scope checked and
+  audited). `krypton traffic ws <id>` and the MCP tool
+  `get_websocket_messages` read them. The proxy removes the compression
+  offer from upgrade requests so messages stay readable, and keeps the
+  original request. Project schema version 4.
+- Plain HTTP sent into an intercepted `CONNECT` tunnel, which is how
+  browsers reach `ws://` servers through a proxy, is now relayed and
+  recorded instead of failing the TLS handshake.
 - HTTP/2 in intercepted HTTPS: the proxy checks what the real server
   speaks before answering the client, relays HTTP/2 streams one to one and
   records them as normalized `HTTP/2` exchanges. Replays of HTTP/2
@@ -44,6 +55,8 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- `CONNECT host:80` was refused as having no port, because the URL parser
+  drops a port equal to the scheme's default.
 - MCP `next_offset` was set on the last page; out-of-range `limit` and
   `status` values were silently accepted; `get_recent_traffic` could not
   page. Audit entries for MCP searches and scope checks now record their

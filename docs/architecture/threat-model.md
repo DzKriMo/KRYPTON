@@ -26,6 +26,8 @@ defend against and where. It will grow with the code.
 | Unaudited access through MCP | Every tool call is logged; a call that cannot be logged returns no data |
 | An AI client sending traffic the user did not intend | MCP sends are off until a person enables them per project; an MCP client cannot enable them itself; every send is scope-checked on its real destination and audited; 100 sends per session, at least 250 ms apart |
 | Held requests being sent without anyone deciding | A held request with no decision is dropped after 5 minutes; if scope cannot be read, requests are held rather than let through |
+| Sending into a WebSocket connection the user did not mean to touch | Only connections whose handshake is in scope accept messages; each send is audited; MCP clients cannot send into connections at all |
+| Memory exhaustion from huge WebSocket messages | Frames are relayed as they arrive; only the first 1 MiB of each message is recorded |
 | Repeater reaching out-of-scope hosts | The exact destination URL is checked before connecting; refusals are audited and nothing is sent |
 | Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |
 | Path traversal through stored blobs | Blob paths are built from typed UUIDs only |

@@ -88,6 +88,27 @@ person forwards it, edits it or drops it (ADR 0005). The application layer
 supplies the rules, backed by scope, and audits each decision. Held
 requests that get no answer are dropped, so the default is never to send.
 
+## WebSockets
+
+When a request asks for a WebSocket upgrade and the server answers 101,
+`proxy::ws` takes over the two connections. Frames are written on byte
+for byte; a copy of each message, with fragments joined and client
+payloads unmasked, goes to `CaptureSink::record_ws` against the handshake
+exchange's id. The proxy removes `Sec-WebSocket-Extensions` from the
+upgrade request so the server does not compress, and the exchange keeps
+the client's original request.
+
+Each open connection is registered in a `WebSocketRegistry` held by the
+proxy. Sending a message into a connection goes through the application
+layer, which checks scope and audits, and then through the registry to the
+connection's task, which writes it between two client frames. Only the
+process running the proxy holds the registry, so the desktop app can send
+and the CLI and MCP server can only read (ADR 0006).
+
+Inside an intercepted `CONNECT` tunnel, the proxy looks at the client's
+first byte. TLS goes down the HTTPS path; anything else is read as plain
+HTTP, which is how browsers send `ws://` through a proxy.
+
 ## Data flow for one proxied request
 
 1. The proxy reads the request head and checks framing. Ambiguous framing

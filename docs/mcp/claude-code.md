@@ -43,10 +43,12 @@ as a subprocess and talks to it on stdin and stdout.
 | `get_recent_traffic` | The latest exchange summaries |
 | `get_request` | Raw request of one exchange, credential headers redacted |
 | `get_response` | Raw response of one exchange, credential headers redacted |
+| `get_websocket_messages` | Messages of a WebSocket connection, in order, given its handshake exchange |
 | `send_request` | Sends a raw request to an in-scope target and returns the response |
 | `replay_exchange` | Sends a captured request again, unchanged, and returns the response |
 
-The first seven tools are read-only. None of the tools can change scope or
+The first eight tools are read-only. MCP clients cannot send WebSocket
+messages; only the desktop app, which runs the proxy, can. None of the tools can change scope or
 settings, or reveal redacted values.
 
 ## Letting the client send requests
