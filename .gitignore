@@ -1,0 +1,4 @@
+/target
+*.krypton-tmp
+.env
+.claude/

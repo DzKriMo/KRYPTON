@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["apps/*", "crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+repository = "https://github.com/DzKriMo/KRYPTON"
+publish = false
+
+[workspace.dependencies]
+krypton-domain = { path = "crates/domain" }
+krypton-scope = { path = "crates/scope" }
+krypton-http-model = { path = "crates/http-model" }
+krypton-storage = { path = "crates/storage" }
+krypton-proxy = { path = "crates/proxy" }
+krypton-application = { path = "crates/application" }
+krypton-mcp-server = { path = "crates/mcp-server" }
+
+anyhow = "1.0"
+base64 = "0.23"
+clap = { version = "4.6", features = ["derive", "env"] }
+httparse = "1.10"
+ipnet = { version = "2.12", features = ["serde"] }
+percent-encoding = "2.3"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.27"
+thiserror = "2.0"
+time = { version = "0.3", features = ["formatting", "parsing", "serde"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "net", "io-util", "macros", "time", "sync", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = { version = "2.5", features = ["serde"] }
+uuid = { version = "1.29", features = ["v4", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"

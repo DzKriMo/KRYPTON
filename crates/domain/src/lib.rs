@@ -1,0 +1,14 @@
+//! Core types shared by every KRYPTON crate.
+//!
+//! This crate holds plain data only. It must not depend on storage, the
+//! network, the desktop shell or MCP.
+
+pub mod audit;
+pub mod exchange;
+pub mod ids;
+pub mod project;
+
+pub use audit::{Actor, AuditEvent, AuditOutcome};
+pub use exchange::{ExchangeRecord, Source, TrafficQuery};
+pub use ids::{AuditId, BlobId, ExchangeId, ProjectId};
+pub use project::ProjectInfo;
