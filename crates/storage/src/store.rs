@@ -88,7 +88,7 @@ impl Store {
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
         // A panic while holding the lock cannot leave SQLite in a broken
         // state (transactions roll back on drop), so recover the guard.
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
@@ -572,19 +572,19 @@ fn parse_id<T: FromStr>(text: &str) -> Result<T> {
         .map_err(|_| StoreError::Corrupt(format!("invalid id `{text}`")))
 }
 
-fn to_ms(at: OffsetDateTime) -> i64 {
+pub(crate) fn to_ms(at: OffsetDateTime) -> i64 {
     (at.unix_timestamp_nanos() / 1_000_000) as i64
 }
 
-fn from_ms(ms: i64) -> Result<OffsetDateTime> {
+pub(crate) fn from_ms(ms: i64) -> Result<OffsetDateTime> {
     OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000)
         .map_err(|e| StoreError::Corrupt(format!("timestamp {ms}: {e}")))
 }
 
-fn to_i64(n: u64) -> Result<i64> {
+pub(crate) fn to_i64(n: u64) -> Result<i64> {
     i64::try_from(n).map_err(|_| StoreError::Corrupt(format!("{n} does not fit in i64")))
 }
 
-fn to_u64(n: i64) -> Result<u64> {
+pub(crate) fn to_u64(n: i64) -> Result<u64> {
     u64::try_from(n).map_err(|_| StoreError::Corrupt(format!("negative value {n}")))
 }

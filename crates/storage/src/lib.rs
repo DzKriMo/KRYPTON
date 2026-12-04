@@ -7,8 +7,10 @@
 
 mod blobs;
 mod migrations;
+mod sitemap;
 mod store;
 
+pub use sitemap::{MAX_PARAMS_PER_ENDPOINT, MAX_URLS_PER_ENDPOINT};
 pub use store::{Store, StoreError};
 
 /// Name of the database file inside a project directory.

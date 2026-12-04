@@ -95,6 +95,52 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (exchange_id, seq)
     );
     "#,
+    // Version 5: the site map index (ADR 0007). Filled from history by the
+    // application when a project is opened.
+    r#"
+    CREATE TABLE endpoints (
+        id                INTEGER PRIMARY KEY,
+        scheme            TEXT    NOT NULL,
+        host              TEXT    NOT NULL,
+        port              INTEGER NOT NULL,
+        method            TEXT    NOT NULL,
+        path              TEXT    NOT NULL,
+        hits              INTEGER NOT NULL,
+        first_seen_ms     INTEGER NOT NULL,
+        last_seen_ms      INTEGER NOT NULL,
+        last_exchange_id  TEXT    NOT NULL,
+        last_url          TEXT    NOT NULL,
+        UNIQUE (scheme, host, port, method, path)
+    );
+
+    CREATE TABLE endpoint_statuses (
+        endpoint_id  INTEGER NOT NULL REFERENCES endpoints (id) ON DELETE CASCADE,
+        status       INTEGER NOT NULL,
+        count        INTEGER NOT NULL,
+        PRIMARY KEY (endpoint_id, status)
+    );
+
+    CREATE TABLE endpoint_content_types (
+        endpoint_id   INTEGER NOT NULL REFERENCES endpoints (id) ON DELETE CASCADE,
+        content_type  TEXT    NOT NULL,
+        count         INTEGER NOT NULL,
+        PRIMARY KEY (endpoint_id, content_type)
+    );
+
+    CREATE TABLE endpoint_params (
+        endpoint_id  INTEGER NOT NULL REFERENCES endpoints (id) ON DELETE CASCADE,
+        location     TEXT    NOT NULL,
+        name         TEXT    NOT NULL,
+        count        INTEGER NOT NULL,
+        PRIMARY KEY (endpoint_id, location, name)
+    );
+
+    CREATE TABLE endpoint_urls (
+        endpoint_id  INTEGER NOT NULL REFERENCES endpoints (id) ON DELETE CASCADE,
+        url          TEXT    NOT NULL,
+        PRIMARY KEY (endpoint_id, url)
+    );
+    "#,
 ];
 
 /// The schema version this build writes.
