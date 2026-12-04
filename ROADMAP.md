@@ -12,7 +12,7 @@ of the [specification](docs/specification-v0.1.md).
 - [x] Project storage and audit log
 - [x] CLI
 - [x] MCP stdio server with read-only tools
-- [ ] Verify the MCP flow end to end in Claude Code and document results
+- [x] Verify the MCP flow end to end in Claude Code
 
 ## Next: proxy and traffic
 

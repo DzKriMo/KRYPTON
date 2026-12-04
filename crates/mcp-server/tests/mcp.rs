@@ -172,7 +172,8 @@ fn traffic_tools_return_structured_redacted_results() {
             .len(),
         1
     );
-    assert_eq!(found["structuredContent"]["next_offset"], 1);
+    // The only match is on this page, so there is no next page.
+    assert!(found["structuredContent"]["next_offset"].is_null());
     let none = call(
         &mut server,
         "search_traffic",
@@ -266,4 +267,101 @@ fn tool_errors_are_reported_and_audited() {
         ]
     );
     assert_eq!(log[0].target.as_deref(), Some("ftp://x/"));
+}
+
+#[test]
+fn paging_reports_next_offset_only_when_more_exist() {
+    let (_dir, app, mut server) = setup();
+    // setup() captured one exchange; add two more.
+    let sink = app.capture_sink();
+    for path in ["/a", "/b"] {
+        let request = format!("GET http://shop.test{path} HTTP/1.1\r\n\r\n").into_bytes();
+        sink.record(CapturedExchange {
+            started_at: time::OffsetDateTime::now_utc(),
+            duration: Duration::from_millis(1),
+            method: "GET".into(),
+            target: format!("http://shop.test{path}"),
+            host: "shop.test".into(),
+            port: 80,
+            protocol: "HTTP/1.1".into(),
+            request: CapturedMessage {
+                total_len: request.len() as u64,
+                bytes: request,
+                truncated: false,
+            },
+            response: None,
+            status: Some(200),
+            error: None,
+            tunnel: false,
+        });
+    }
+
+    let first = call(&mut server, "search_traffic", json!({ "limit": 2 }));
+    assert_eq!(first["structuredContent"]["next_offset"], 2);
+    let last = call(
+        &mut server,
+        "search_traffic",
+        json!({ "limit": 2, "offset": 2 }),
+    );
+    assert_eq!(
+        last["structuredContent"]["exchanges"]
+            .as_array()
+            .expect("list")
+            .len(),
+        1
+    );
+    assert!(last["structuredContent"]["next_offset"].is_null());
+
+    let exact = call(&mut server, "get_recent_traffic", json!({ "limit": 3 }));
+    assert!(exact["structuredContent"]["next_offset"].is_null());
+    let recent_page = call(
+        &mut server,
+        "get_recent_traffic",
+        json!({ "limit": 1, "offset": 1 }),
+    );
+    assert_eq!(recent_page["structuredContent"]["next_offset"], 2);
+}
+
+#[test]
+fn out_of_range_arguments_are_rejected() {
+    let (_dir, _app, mut server) = setup();
+    for (tool, args) in [
+        ("search_traffic", json!({ "limit": 500 })),
+        ("search_traffic", json!({ "limit": 0 })),
+        ("search_traffic", json!({ "status": 42 })),
+        ("get_recent_traffic", json!({ "limit": 0 })),
+    ] {
+        let result = call(&mut server, tool, args.clone());
+        assert_eq!(result["isError"], true, "{tool} {args}");
+    }
+}
+
+#[test]
+fn audit_entries_record_filters_and_verdicts() {
+    let (_dir, app, mut server) = setup();
+    let rule = ScopeRule::include(HostMatcher::exact("shop.test").expect("host"));
+    app.add_scope_rule(&Actor::Cli, rule).expect("add");
+
+    call(
+        &mut server,
+        "search_traffic",
+        json!({ "host": "shop.test", "limit": 5 }),
+    );
+    let search = app.audit_log(1, 0).expect("audit").remove(0);
+    let detail = search.detail.expect("detail");
+    assert!(
+        detail.contains("shop.test") && detail.contains("\"limit\":5"),
+        "{detail}"
+    );
+
+    call(
+        &mut server,
+        "validate_target",
+        json!({ "url": "https://other.test/", "redirect_from": "http://shop.test/" }),
+    );
+    let check = app.audit_log(1, 0).expect("audit").remove(0);
+    assert_eq!(
+        check.detail.as_deref(),
+        Some("not_included: https://other.test:443/, redirect from http://shop.test/")
+    );
 }

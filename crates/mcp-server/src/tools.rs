@@ -6,6 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use krypton_application::{Krypton, MessagePart, Redaction};
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, ExchangeRecord, TrafficQuery};
+use krypton_scope::Verdict;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -78,7 +79,8 @@ pub fn definitions() -> Vec<Value> {
             json!({
                 "type": "object",
                 "properties": {
-                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_PAGE, "default": 20 }
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_PAGE, "default": 20 },
+                    "offset": { "type": "integer", "minimum": 0, "default": 0 }
                 },
                 "additionalProperties": false
             }),
@@ -112,6 +114,9 @@ struct Outcome {
     result: Result<Value, String>,
     /// What the call was about, for the audit log.
     target: Option<String>,
+    /// Extra context for the audit log on success, such as the filters
+    /// used or the scope verdict.
+    detail: Option<String>,
 }
 
 pub fn call(app: &Krypton, actor: &Actor, params: &Value) -> Result<Value, RpcError> {
@@ -129,8 +134,8 @@ pub fn call(app: &Krypton, actor: &Actor, params: &Value) -> Result<Value, RpcEr
         "get_project_overview" => no_target(project_overview(app, &args)),
         "get_scope" => no_target(scope(app, &args)),
         "validate_target" => validate_target(app, &args),
-        "search_traffic" => no_target(search_traffic(app, &args)),
-        "get_recent_traffic" => no_target(recent_traffic(app, &args)),
+        "search_traffic" => with_detail(search_traffic(app, &args), &args),
+        "get_recent_traffic" => with_detail(recent_traffic(app, &args), &args),
         "get_request" => message(app, actor, &args, MessagePart::Request),
         "get_response" => message(app, actor, &args, MessagePart::Response),
         other => {
@@ -142,7 +147,7 @@ pub fn call(app: &Krypton, actor: &Actor, params: &Value) -> Result<Value, RpcEr
     };
 
     let (audit_outcome, detail) = match &outcome.result {
-        Ok(_) => (AuditOutcome::Allowed, None),
+        Ok(_) => (AuditOutcome::Allowed, outcome.detail),
         Err(e) => (AuditOutcome::Failed, Some(e.clone())),
     };
     let mut event = AuditEvent::now(actor, format!("mcp.{name}"), audit_outcome);
@@ -172,6 +177,21 @@ fn no_target(result: Result<Value, String>) -> Outcome {
     Outcome {
         result,
         target: None,
+        detail: None,
+    }
+}
+
+/// Records the arguments a query ran with, so the audit log shows what
+/// was searched for.
+fn with_detail(result: Result<Value, String>, args: &Value) -> Outcome {
+    let detail = match args {
+        Value::Object(map) if map.is_empty() => None,
+        other => Some(other.to_string()),
+    };
+    Outcome {
+        result,
+        target: None,
+        detail,
     }
 }
 
@@ -229,9 +249,22 @@ fn validate_target(app: &Krypton, args: &Value) -> Outcome {
         Some(from) => app.check_redirect(from, &args.url),
         None => app.check_target(&args.url),
     };
+    let detail = decision.as_ref().ok().map(|d| {
+        let verdict = match d.verdict {
+            Verdict::InScope => "in_scope",
+            Verdict::Excluded => "excluded",
+            Verdict::NotIncluded => "not_included",
+        };
+        let mut text = format!("{verdict}: {}", d.target);
+        if let Some(from) = &args.redirect_from {
+            text.push_str(&format!(", redirect from {from}"));
+        }
+        text
+    });
     Outcome {
         result: decision.map_err(|e| e.to_string()).and_then(to_value),
         target: Some(args.url),
+        detail,
     }
 }
 
@@ -251,6 +284,12 @@ struct SearchArgs {
 
 fn search_traffic(app: &Krypton, args: &Value) -> Result<Value, String> {
     let args: SearchArgs = parse_args(args)?;
+    if let Some(status) = args.status {
+        if !(100..=999).contains(&status) {
+            return Err(format!("status must be between 100 and 999, got {status}"));
+        }
+    }
+    let limit = check_limit(args.limit, 50)?;
     page(
         app,
         TrafficQuery {
@@ -259,16 +298,25 @@ fn search_traffic(app: &Krypton, args: &Value) -> Result<Value, String> {
             status: args.status,
             url_contains: args.url_contains,
             in_scope_only: args.in_scope_only,
-            limit: args.limit.unwrap_or(50),
+            limit,
             offset: args.offset,
         },
     )
+}
+
+fn check_limit(limit: Option<u32>, default: u32) -> Result<u32, String> {
+    match limit.unwrap_or(default) {
+        n @ 1..=MAX_PAGE => Ok(n),
+        n => Err(format!("limit must be between 1 and {MAX_PAGE}, got {n}")),
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RecentArgs {
     limit: Option<u32>,
+    #[serde(default)]
+    offset: u32,
 }
 
 fn recent_traffic(app: &Krypton, args: &Value) -> Result<Value, String> {
@@ -276,16 +324,25 @@ fn recent_traffic(app: &Krypton, args: &Value) -> Result<Value, String> {
     page(
         app,
         TrafficQuery {
-            limit: args.limit.unwrap_or(20),
+            limit: check_limit(args.limit, 20)?,
+            offset: args.offset,
             ..Default::default()
         },
     )
 }
 
-fn page(app: &Krypton, mut query: TrafficQuery) -> Result<Value, String> {
-    query.limit = query.limit.clamp(1, MAX_PAGE);
-    let records = app.search_traffic(&query).map_err(|e| e.to_string())?;
-    let next_offset = (records.len() == query.limit as usize).then(|| query.offset + query.limit);
+/// Runs a query with a limit already checked to be in `1..=MAX_PAGE`.
+/// Fetches one extra row to tell whether another page exists.
+fn page(app: &Krypton, query: TrafficQuery) -> Result<Value, String> {
+    let limit = query.limit as usize;
+    let probe = TrafficQuery {
+        limit: query.limit + 1,
+        ..query.clone()
+    };
+    let mut records = app.search_traffic(&probe).map_err(|e| e.to_string())?;
+    let more = records.len() > limit;
+    records.truncate(limit);
+    let next_offset = more.then(|| query.offset + query.limit);
     Ok(json!({
         "exchanges": records.iter().map(summary).collect::<Vec<_>>(),
         "offset": query.offset,
@@ -353,7 +410,11 @@ fn message(app: &Krypton, actor: &Actor, args: &Value, part: MessagePart) -> Out
             "notice": UNTRUSTED_NOTICE,
         }))
     })();
-    Outcome { result, target }
+    Outcome {
+        result,
+        target,
+        detail: None,
+    }
 }
 
 /// Returns `(encoding, content, cut)`. Text that is valid UTF-8 (allowing

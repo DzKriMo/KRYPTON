@@ -11,6 +11,7 @@ publish.workspace = true
 base64.workspace = true
 krypton-application.workspace = true
 krypton-domain.workspace = true
+krypton-scope.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 time.workspace = true
@@ -18,7 +19,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 krypton-proxy.workspace = true
-krypton-scope.workspace = true
 tempfile.workspace = true
 
 [lints]
