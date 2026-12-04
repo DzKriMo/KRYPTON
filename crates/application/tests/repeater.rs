@@ -56,11 +56,10 @@ async fn origin() -> (u16, tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>) {
 }
 
 fn request(port: u16) -> SendRequest {
-    SendRequest {
-        target: format!("http://127.0.0.1:{port}"),
-        request: b"GET /item?id=1 HTTP/1.1\r\nHost: shop\r\n\r\n".to_vec(),
-        parent: None,
-    }
+    SendRequest::new(
+        format!("http://127.0.0.1:{port}"),
+        b"GET /item?id=1 HTTP/1.1\r\nHost: shop\r\n\r\n".to_vec(),
+    )
 }
 
 fn last_audit(app: &Krypton) -> krypton_domain::AuditEvent {
@@ -189,11 +188,7 @@ async fn replays_send_the_stored_bytes_and_link_back() {
 async fn bad_requests_are_rejected_without_sending() {
     let (_dir, app) = project();
     allow_localhost(&app);
-    let bad = SendRequest {
-        target: "http://127.0.0.1:1".into(),
-        request: b"GET / HTTP/1.1\r\n".to_vec(),
-        parent: None,
-    };
+    let bad = SendRequest::new("http://127.0.0.1:1", b"GET / HTTP/1.1\r\n".to_vec());
     assert!(matches!(
         app.send_request(&Actor::Cli, bad, &options()).await,
         Err(AppError::Invalid(_))

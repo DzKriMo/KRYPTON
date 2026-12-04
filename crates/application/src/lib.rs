@@ -5,13 +5,17 @@
 //! here is enforced for every client.
 
 mod capture;
+mod diff;
 mod holds;
 mod intercept;
 mod repeater;
 mod service;
 mod sitemap;
+mod variables;
 mod websocket;
+mod workspace;
 
+pub use diff::{Comparison, DiffKind, DiffLine, DiffRow, DiffSide, diff_lines};
 pub use holds::{HoldRules, InterceptSession};
 pub use intercept::InterceptMode;
 pub use krypton_proxy::client::ClientOptions;
@@ -21,3 +25,5 @@ pub use service::{
     AppError, Krypton, MessagePart, MessageView, Overview, Redaction, SENSITIVE_HEADERS,
 };
 pub use sitemap::{SiteMapEndpoint, SiteMapEndpointDetail, SiteMapQuery};
+pub use variables::expand as expand_variables;
+pub use workspace::{NewTab, RepeaterWorkspace};

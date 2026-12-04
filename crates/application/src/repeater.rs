@@ -11,9 +11,11 @@ use krypton_proxy::client::{self, ClientOptions};
 use krypton_scope::Decision;
 use serde::Serialize;
 use url::Url;
+use uuid::Uuid;
 
 use crate::service::{AppError, Krypton};
 use crate::sitemap::{self, ExchangeView};
+use crate::variables::expand;
 
 /// Setting that controls whether MCP clients may send traffic.
 const MCP_SEND_SETTING: &str = "mcp.send";
@@ -62,6 +64,24 @@ pub struct SendRequest {
     pub request: Vec<u8>,
     /// The exchange this request was derived from, if any.
     pub parent: Option<ExchangeId>,
+    /// The Repeater tab sending it, whose history the exchange joins.
+    pub tab: Option<Uuid>,
+    /// Replace `{{name}}` with project variables first (ADR 0008). Not
+    /// available to MCP clients.
+    pub use_variables: bool,
+}
+
+impl SendRequest {
+    /// A request with no parent, tab or variables.
+    pub fn new(target: impl Into<String>, request: Vec<u8>) -> Self {
+        Self {
+            target: target.into(),
+            request,
+            parent: None,
+            tab: None,
+            use_variables: false,
+        }
+    }
 }
 
 /// Client settings for sending to real servers: verification against the
@@ -184,7 +204,30 @@ impl Krypton {
         options: &ClientOptions,
     ) -> Result<ExchangeRecord, AppError> {
         let source = source_for(actor);
-        let prepared = client::prepare(&request.target, &request.request, options.tls.clone())
+        if let Some(tab) = request.tab
+            && self.store().repeater_tab(tab)?.is_none()
+        {
+            return Err(AppError::NotFound(format!("no Repeater tab with id {tab}")));
+        }
+        let (target, bytes, used) = if request.use_variables {
+            if matches!(actor, Actor::Mcp(_)) {
+                return Err(AppError::NotPermitted(
+                    "MCP clients cannot use project variables".into(),
+                ));
+            }
+            let values = self.variable_values()?;
+            let (target, mut used) = expand(request.target.as_bytes(), &values);
+            let (bytes, in_request) = expand(&request.request, &values);
+            used.extend(in_request);
+            (String::from_utf8_lossy(&target).into_owned(), bytes, used)
+        } else {
+            (
+                request.target.clone(),
+                request.request.clone(),
+                Default::default(),
+            )
+        };
+        let prepared = client::prepare(&target, &bytes, options.tls.clone())
             .map_err(|e| AppError::Invalid(e.to_string()))?;
         let url = prepared.url().to_string();
         let action = format!("{}.send", source.as_str());
@@ -236,11 +279,19 @@ impl Krypton {
             },
         );
 
-        let outcome = match (&sent.error, sent.status) {
+        if let Some(tab) = request.tab {
+            store.add_repeater_send(tab, record.id)?;
+        }
+
+        let mut outcome = match (&sent.error, sent.status) {
             (Some(error), _) => format!("sent, failed: {error}"),
             (None, Some(status)) => format!("sent, status {status}"),
             (None, None) => "sent".to_string(),
         };
+        if !used.is_empty() {
+            let names: Vec<_> = used.into_iter().collect();
+            outcome.push_str(&format!("; variables {}", names.join(", ")));
+        }
         self.audit(
             AuditEvent::now(actor, action, AuditOutcome::Allowed)
                 .with_target(url)
@@ -285,9 +336,8 @@ impl Krypton {
         self.send_request(
             actor,
             SendRequest {
-                target,
-                request,
                 parent: Some(id),
+                ..SendRequest::new(target, request)
             },
             options,
         )
