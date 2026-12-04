@@ -2,6 +2,7 @@
 
 mod commands;
 mod output;
+mod tools;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -60,6 +61,10 @@ enum Command {
     Vars(VarsCommand),
     /// Compare two stored messages line by line.
     Diff(DiffArgs),
+    /// Compare two files as text, bytes or JSON.
+    Compare(CompareArgs),
+    /// Run text or bytes through encode and decode steps in order.
+    Decode(DecodeArgs),
     /// Show a stored message as headers, cookies, parameters, JSON and
     /// decoded JWTs.
     Inspect {
@@ -125,6 +130,66 @@ struct DiffArgs {
     /// Show credential headers instead of redacting them. Audited.
     #[arg(long)]
     reveal: bool,
+    #[command(flatten)]
+    compare: CompareFlags,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ModeArg {
+    Text,
+    Bytes,
+    Json,
+}
+
+/// How to compare and what to ignore.
+#[derive(Args)]
+struct CompareFlags {
+    #[arg(long, value_enum, default_value = "text")]
+    mode: ModeArg,
+    /// Text mode: compare lines regardless of case.
+    #[arg(long)]
+    ignore_case: bool,
+    /// Text mode: ignore differences in spaces and tabs.
+    #[arg(long)]
+    ignore_whitespace: bool,
+    /// Text mode: ignore text matching this regular expression. Repeatable.
+    #[arg(long, value_name = "REGEX")]
+    ignore: Vec<String>,
+    /// JSON mode: compare only keys and value types.
+    #[arg(long)]
+    ignore_values: bool,
+    /// JSON mode: skip this path and everything below it, `*` for any key
+    /// or index, such as $.meta or $.items[*].id. Repeatable.
+    #[arg(long, value_name = "PATH")]
+    ignore_path: Vec<String>,
+}
+
+#[derive(Args)]
+struct CompareArgs {
+    /// File on the left, or - for standard input.
+    left: PathBuf,
+    /// File on the right.
+    right: PathBuf,
+    #[command(flatten)]
+    compare: CompareFlags,
+}
+
+#[derive(Args)]
+struct DecodeArgs {
+    /// Steps in order, such as url-decode base64-decode gzip-decode.
+    /// Transforms: url, base64, base64url, hex, html, unicode, gzip,
+    /// deflate, jwt; each with -encode or -decode.
+    #[arg(required = true)]
+    steps: Vec<String>,
+    /// The input text. Reads --file or standard input when omitted.
+    #[arg(long, short = 'i')]
+    input: Option<String>,
+    /// File to read the input from.
+    #[arg(long, short = 'f', conflicts_with = "input")]
+    file: Option<PathBuf>,
+    /// Print every step's output, not only the last.
+    #[arg(long)]
+    each: bool,
 }
 
 #[derive(Subcommand)]
@@ -353,7 +418,9 @@ fn main() -> anyhow::Result<()> {
         Command::Ca(cmd) => commands::ca(cmd),
         Command::Traffic(cmd) => commands::traffic(&cli.project, cmd),
         Command::Vars(cmd) => commands::vars(&cli.project, cmd),
-        Command::Diff(args) => commands::diff(&cli.project, args),
+        Command::Diff(args) => tools::diff(&cli.project, args),
+        Command::Compare(args) => tools::compare(args),
+        Command::Decode(args) => tools::decode(args),
         Command::Inspect { id, part, reveal } => commands::inspect(&cli.project, &id, part, reveal),
         Command::Sitemap(cmd) => commands::sitemap(&cli.project, cmd),
         Command::Send(args) => commands::send(&cli.project, args),

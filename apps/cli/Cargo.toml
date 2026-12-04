@@ -21,6 +21,7 @@ krypton-mcp-server.workspace = true
 krypton-proxy.workspace = true
 krypton-scope.workspace = true
 krypton-tls.workspace = true
+serde_json.workspace = true
 time.workspace = true
 tokio.workspace = true
 tracing.workspace = true

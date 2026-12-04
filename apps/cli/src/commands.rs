@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use krypton_application::{
-    DiffKind, DiffSide, InterceptMode, Krypton, McpSendPolicy, MessagePart, Redaction, SendRequest,
-    SiteMapEndpoint, SiteMapQuery, default_client_options,
+    InterceptMode, Krypton, McpSendPolicy, MessagePart, Redaction, SendRequest, SiteMapEndpoint,
+    SiteMapQuery, default_client_options,
 };
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery, WsDirection};
 use krypton_http_model::crlf_head;
@@ -15,11 +15,11 @@ use krypton_tls::{CA_CERT_FILE, CA_KEY_FILE, CertificateAuthority, default_ca_di
 
 use crate::output::{audit_line, exchange_line, timestamp};
 use crate::{
-    ActionArg, AddRuleArgs, CaCommand, CaDir, DiffArgs, PartArg, ProxyArgs, ScopeCommand, SendArgs,
+    ActionArg, AddRuleArgs, CaCommand, CaDir, PartArg, ProxyArgs, ScopeCommand, SendArgs,
     SettingsCommand, SitemapCommand, TrafficCommand, VarsCommand,
 };
 
-fn open(project: &Path) -> Result<Krypton> {
+pub(crate) fn open(project: &Path) -> Result<Krypton> {
     Krypton::open(project).with_context(|| {
         format!(
             "could not open a project in {} (create one with `krypton init` or pass --project)",
@@ -344,7 +344,7 @@ fn print_websocket_messages(app: &Krypton, id: ExchangeId, limit: u32, offset: u
     Ok(())
 }
 
-fn parse_exchange_id(text: &str) -> Result<ExchangeId> {
+pub(crate) fn parse_exchange_id(text: &str) -> Result<ExchangeId> {
     ExchangeId::from_str(text).with_context(|| format!("`{text}` is not a valid exchange id"))
 }
 
@@ -533,66 +533,6 @@ pub fn inspect(project: &Path, id: &str, part: PartArg, reveal: bool) -> Result<
     Ok(())
 }
 
-pub fn diff(project: &Path, args: DiffArgs) -> Result<()> {
-    let app = open(project)?;
-    let part = match args.part {
-        PartArg::Request => MessagePart::Request,
-        PartArg::Response => MessagePart::Response,
-    };
-    let side = |id: &str| -> Result<DiffSide> {
-        Ok(DiffSide {
-            exchange: parse_exchange_id(id)?,
-            part,
-        })
-    };
-    let redaction = if args.reveal {
-        Redaction::Reveal
-    } else {
-        Redaction::Redact
-    };
-    let c = app.compare(
-        &Actor::Cli,
-        side(&args.left)?,
-        side(&args.right)?,
-        redaction,
-    )?;
-    println!("--- {} ({} bytes)", args.left, c.left_size);
-    println!("+++ {} ({} bytes)", args.right, c.right_size);
-    if c.identical {
-        println!("The messages are identical.");
-        return Ok(());
-    }
-    for row in &c.rows {
-        let left = row.left.as_ref().map(|l| l.text.as_str());
-        let right = row.right.as_ref().map(|l| l.text.as_str());
-        match row.kind {
-            DiffKind::Equal => println!("  {}", left.unwrap_or_default()),
-            DiffKind::Removed => println!("- {}", left.unwrap_or_default()),
-            DiffKind::Added => println!("+ {}", right.unwrap_or_default()),
-            DiffKind::Changed => {
-                println!("- {}", left.unwrap_or_default());
-                println!("+ {}", right.unwrap_or_default());
-            }
-        }
-    }
-    println!(
-        "{} changed, {} removed, {} added",
-        plural(c.changed as u64, "line"),
-        plural(c.removed as u64, "line"),
-        plural(c.added as u64, "line")
-    );
-    if c.cut {
-        println!("Only the first MiB of each message was compared.");
-    }
-    if c.redacted_headers > 0 {
-        println!(
-            "{} redacted; use --reveal to compare real values",
-            plural(c.redacted_headers as u64, "header")
-        );
-    }
-    Ok(())
-}
-
 pub fn sitemap(project: &Path, command: SitemapCommand) -> Result<()> {
     let app = open(project)?;
     match command {
@@ -685,7 +625,7 @@ fn endpoint_line(e: &SiteMapEndpoint) -> String {
     line
 }
 
-fn plural(n: u64, word: &str) -> String {
+pub(crate) fn plural(n: u64, word: &str) -> String {
     if n == 1 {
         format!("1 {word}")
     } else {
