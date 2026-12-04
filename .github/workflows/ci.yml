@@ -48,8 +48,10 @@ jobs:
       - name: Run each fuzz target for 30 seconds
         working-directory: fuzz
         run: |
+          # The prebuilt cargo-fuzz is a musl binary and would otherwise
+          # target musl, which cannot run the sanitizer.
           for target in $(cargo fuzz list); do
             echo "::group::$target"
-            cargo fuzz run "$target" -- -max_total_time=30
+            cargo fuzz run --target x86_64-unknown-linux-gnu "$target" -- -max_total_time=30
             echo "::endgroup::"
           done
