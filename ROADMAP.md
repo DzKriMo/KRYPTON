@@ -27,10 +27,11 @@ of the [specification](docs/specification-v0.1.md).
 
 ## Then: Repeater and controlled MCP actions
 
-- [ ] Request execution service shared by Repeater and MCP
-- [ ] Scope and policy checks on every outgoing request
-- [ ] Approval flow for MCP actions that send traffic
-- [ ] Job model with cancellation
+- [x] Request execution service shared by Repeater and MCP
+- [x] Scope and policy checks on every outgoing request
+- [x] Per-project switch and per-session quota for MCP actions that send
+      traffic
+- [ ] Job model with cancellation for long-running work (crawls, scans)
 
 ## Later
 

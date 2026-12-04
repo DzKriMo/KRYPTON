@@ -24,6 +24,8 @@ defend against and where. It will grow with the code.
 | Credentials leaking from history | Credential headers redacted on display and in MCP output by default; revealing them is audited |
 | Prompt injection in captured content steering an AI client | MCP tools are read-only, content is labelled untrusted, and nothing an AI client sends can change scope or settings |
 | Unaudited access through MCP | Every tool call is logged; a call that cannot be logged returns no data |
+| An AI client sending traffic the user did not intend | MCP sends are off until a person enables them per project; an MCP client cannot enable them itself; every send is scope-checked on its real destination and audited; 100 sends per session, at least 250 ms apart |
+| Repeater reaching out-of-scope hosts | The exact destination URL is checked before connecting; refusals are audited and nothing is sent |
 | Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |
 | Path traversal through stored blobs | Blob paths are built from typed UUIDs only |
 | Theft of the interception CA key | Key lives outside projects, owner-only on Unix, never logged or exposed through MCP; CA can only sign end-entity certificates; `krypton ca regenerate` rotates it |

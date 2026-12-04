@@ -7,6 +7,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Repeater: `krypton send` sends a raw request to an in-scope target and
+  `krypton replay` resends a captured one. Exchanges record the exchange
+  they were derived from.
+- MCP tools `send_request` and `replay_exchange`, off by default and
+  enabled per project with `krypton settings mcp-send in-scope`, limited
+  to 100 sends per session.
+- Project schema version 2, upgraded automatically from version 1.
 - HTTPS interception: `krypton ca` commands to create, show, export and
   regenerate a local CA, and `krypton proxy --intercept-https`, which
   decrypts in-scope hosts and leaves the rest as blind tunnels.

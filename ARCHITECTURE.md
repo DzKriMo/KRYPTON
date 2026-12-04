@@ -45,9 +45,11 @@ rebuilds a message from parsed parts.
 file per blob, written atomically. Migrations are numbered and tracked with
 `PRAGMA user_version`. The audit table rejects updates and deletes.
 
-**proxy** accepts connections on tokio, relays requests by their framing and
-hands each finished exchange to a `CaptureSink`. It knows nothing about
-projects or scope. See [ADR 0001](docs/decisions/0001-http-proxy-architecture.md).
+**proxy** holds KRYPTON's HTTP/1.x wire code. The intercepting proxy
+accepts connections on tokio, relays requests by their framing and hands
+each finished exchange to a `CaptureSink`; it knows nothing about projects
+or scope. `proxy::client` sends requests KRYPTON composes itself (the
+Repeater), reusing the same framing and connection code. See [ADR 0001](docs/decisions/0001-http-proxy-architecture.md).
 
 **tls** creates and loads the local CA, issues short-lived host
 certificates and builds the rustls settings for both sides of an

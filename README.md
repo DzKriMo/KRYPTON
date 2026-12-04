@@ -24,10 +24,15 @@ interception. There is no scanner yet. See [ROADMAP.md](ROADMAP.md).
   [TLS trust model](docs/architecture/tls-trust-model.md).
 - **Traffic history.** Search by host, method, status, URL text and scope.
   Credential headers are redacted on display unless you ask to see them.
-- **Audit log.** Scope changes, proxy runs, revealed secrets and every MCP
-  tool call are written to an append-only log.
-- **MCP.** A stdio server with read-only tools for the project overview,
-  scope, target validation and captured traffic.
+- **Repeater.** Send a raw request to an in-scope target, or replay a
+  captured one, from the CLI or through MCP. Replays link back to the
+  exchange they came from.
+- **Audit log.** Scope changes, proxy runs, sends (allowed and refused),
+  revealed secrets and every MCP tool call are written to an append-only
+  log.
+- **MCP.** A stdio server with tools for the project overview, scope,
+  target validation and captured traffic. Two more tools send requests,
+  but only after a person allows it for the project.
 
 ## Building
 
@@ -63,6 +68,11 @@ krypton proxy --listen 127.0.0.1:8081 --intercept-https
 # Look at what was captured.
 krypton traffic list --in-scope
 krypton traffic show <id>
+
+# Send a captured request again, or a hand-written one.
+krypton replay <id>
+krypton send --target http://app.local:8080 --file request.txt
+
 krypton audit
 ```
 

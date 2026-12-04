@@ -43,9 +43,31 @@ as a subprocess and talks to it on stdin and stdout.
 | `get_recent_traffic` | The latest exchange summaries |
 | `get_request` | Raw request of one exchange, credential headers redacted |
 | `get_response` | Raw response of one exchange, credential headers redacted |
+| `send_request` | Sends a raw request to an in-scope target and returns the response |
+| `replay_exchange` | Sends a captured request again, unchanged, and returns the response |
 
-All tools are read-only. None of them can send traffic, change scope or
-reveal redacted values.
+The first seven tools are read-only. None of the tools can change scope or
+settings, or reveal redacted values.
+
+## Letting the client send requests
+
+`send_request` and `replay_exchange` send real traffic, so they are off
+until a person turns them on for the project:
+
+```sh
+krypton settings mcp-send in-scope
+```
+
+Even then:
+
+- The destination must be in scope. The check uses the exact URL the
+  request goes to, and refusals are audited.
+- Each MCP session may send at most 100 requests, at least 250 ms apart.
+- An MCP client cannot turn the setting on for itself.
+
+Turn it off again with `krypton settings mcp-send off`. The approval
+dialog in your MCP client is a convenience, not a security boundary;
+these limits are enforced by KRYPTON.
 
 ## Checking what the client did
 
