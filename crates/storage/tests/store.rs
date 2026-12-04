@@ -31,6 +31,8 @@ fn record(store: &Store, url: &str, host: &str, status: u16, in_scope: bool) -> 
         request_blob,
         request_size: 18,
         request_truncated: false,
+        original_request_blob: None,
+        original_request_size: None,
         response_blob: None,
         response_size: None,
         response_truncated: false,
@@ -48,7 +50,7 @@ fn create_open_and_refuse_overwrite() {
     let (dir, store) = project();
     let info = store.project().expect("project");
     assert_eq!(info.name, "test");
-    assert_eq!(info.schema_version, 2);
+    assert_eq!(info.schema_version, 3);
     drop(store);
 
     let reopened = Store::open(dir.path()).expect("open");

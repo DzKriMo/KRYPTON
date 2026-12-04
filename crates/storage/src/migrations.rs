@@ -74,6 +74,11 @@ const MIGRATIONS: &[&str] = &[
         value  TEXT NOT NULL
     );
     "#,
+    // Version 3: keep the original of requests edited while held.
+    r#"
+    ALTER TABLE exchanges ADD COLUMN original_request_blob TEXT;
+    ALTER TABLE exchanges ADD COLUMN original_request_size INTEGER;
+    "#,
 ];
 
 /// The schema version this build writes.

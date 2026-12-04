@@ -31,6 +31,11 @@ impl ProxyRecorder {
             .is_ok_and(|d| d.is_in_scope());
 
         let request_blob = self.store.put_blob(&ex.request.bytes)?;
+        let original_request_blob = ex
+            .original_request
+            .as_ref()
+            .map(|r| self.store.put_blob(&r.bytes))
+            .transpose()?;
         let response_blob = ex
             .response
             .as_ref()
@@ -48,6 +53,8 @@ impl ProxyRecorder {
             request_blob,
             request_size: ex.request.total_len,
             request_truncated: ex.request.truncated,
+            original_request_blob,
+            original_request_size: ex.original_request.as_ref().map(|r| r.total_len),
             response_blob,
             response_size: ex.response.as_ref().map(|r| r.total_len),
             response_truncated: ex.response.as_ref().is_some_and(|r| r.truncated),

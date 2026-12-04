@@ -165,6 +165,8 @@ impl Krypton {
             request_blob,
             request_size: sent.request.total_len,
             request_truncated: sent.request.truncated,
+            original_request_blob: None,
+            original_request_size: None,
             response_blob,
             response_size: sent.response.as_ref().map(|r| r.total_len),
             response_truncated: sent.response.as_ref().is_some_and(|r| r.truncated),

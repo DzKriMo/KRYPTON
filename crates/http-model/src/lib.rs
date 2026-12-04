@@ -6,11 +6,13 @@
 //! explicitly, because parsing and reserializing is never assumed to be
 //! lossless.
 
+mod edit;
 mod framing;
 mod head;
 mod line_endings;
 mod redact;
 
+pub use edit::fix_content_length;
 pub use framing::{ChunkError, Framing, FramingError, parse_chunk_size};
 pub use head::{
     HeadError, Header, MAX_HEADERS, RequestHead, ResponseHead, Version, find_head_end,

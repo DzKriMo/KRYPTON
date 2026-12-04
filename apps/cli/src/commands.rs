@@ -316,13 +316,25 @@ fn print_exchange(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<()> {
     if let Some(ms) = record.duration_ms {
         println!("Duration: {ms} ms");
     }
-    for part in [MessagePart::Request, MessagePart::Response] {
+    if record.original_request_blob.is_some() {
+        println!("Edited while held: the request below is what was sent");
+    }
+    for part in [
+        MessagePart::Request,
+        MessagePart::OriginalRequest,
+        MessagePart::Response,
+    ] {
         let label = match part {
             MessagePart::Request => "request",
+            MessagePart::OriginalRequest => "original request, before editing",
             MessagePart::Response => "response",
         };
+        let message = app.message(&Actor::Cli, id, part, redaction)?;
+        if message.is_none() && part == MessagePart::OriginalRequest {
+            continue;
+        }
         println!();
-        match app.message(&Actor::Cli, id, part, redaction)? {
+        match message {
             None => println!("--- no {label} recorded ---"),
             Some(view) => {
                 let mut heading = format!("--- {label}, {} bytes", view.total_len);

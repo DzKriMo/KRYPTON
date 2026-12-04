@@ -52,8 +52,12 @@ type Result<T> = std::result::Result<T, AppError>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MessagePart {
+    /// What was sent upstream.
     Request,
     Response,
+    /// What the client sent, for requests edited while held. `None` for
+    /// exchanges that were not edited.
+    OriginalRequest,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +115,10 @@ impl Krypton {
 
     pub(crate) fn store(&self) -> &Store {
         &self.store
+    }
+
+    pub(crate) fn store_arc(&self) -> Arc<Store> {
+        Arc::clone(&self.store)
     }
 
     pub fn project(&self) -> Result<ProjectInfo> {
@@ -212,6 +220,11 @@ impl Krypton {
                 record.response_blob,
                 record.response_size.unwrap_or(0),
                 record.response_truncated,
+            ),
+            MessagePart::OriginalRequest => (
+                record.original_request_blob,
+                record.original_request_size.unwrap_or(0),
+                false,
             ),
         };
         let Some(blob) = blob else {

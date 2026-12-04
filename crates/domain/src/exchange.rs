@@ -70,6 +70,10 @@ pub struct ExchangeRecord {
     pub request_blob: BlobId,
     pub request_size: u64,
     pub request_truncated: bool,
+    /// The request as the client sent it, when a person edited it before
+    /// it was forwarded. `request_blob` holds what was actually sent.
+    pub original_request_blob: Option<BlobId>,
+    pub original_request_size: Option<u64>,
     pub response_blob: Option<BlobId>,
     pub response_size: Option<u64>,
     pub response_truncated: bool,

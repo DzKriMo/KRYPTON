@@ -185,8 +185,10 @@ impl Store {
                 id, source, method, url, host, port, protocol,
                 request_blob, request_size, request_truncated,
                 response_blob, response_size, response_truncated,
-                status_code, started_at_ms, duration_ms, in_scope, error, parent_id
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                status_code, started_at_ms, duration_ms, in_scope, error, parent_id,
+                original_request_blob, original_request_size
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
+                ?20, ?21)",
             params![
                 rec.id.to_string(),
                 rec.source.as_str(),
@@ -207,6 +209,8 @@ impl Store {
                 rec.in_scope,
                 rec.error,
                 rec.parent.map(|p| p.to_string()),
+                rec.original_request_blob.map(|b| b.to_string()),
+                rec.original_request_size.map(to_i64).transpose()?,
             ],
         )?;
         Ok(())
@@ -366,7 +370,8 @@ impl Store {
 const EXCHANGE_COLUMNS: &str = "id, source, method, url, host, port, protocol,
     request_blob, request_size, request_truncated,
     response_blob, response_size, response_truncated,
-    status_code, started_at_ms, duration_ms, in_scope, error, parent_id";
+    status_code, started_at_ms, duration_ms, in_scope, error, parent_id,
+    original_request_blob, original_request_size";
 
 /// A row as SQLite returns it, before ids and enums are validated.
 struct RawExchange {
@@ -389,6 +394,8 @@ struct RawExchange {
     in_scope: bool,
     error: Option<String>,
     parent_id: Option<String>,
+    original_request_blob: Option<String>,
+    original_request_size: Option<i64>,
 }
 
 impl RawExchange {
@@ -413,6 +420,8 @@ impl RawExchange {
             in_scope: r.get(16)?,
             error: r.get(17)?,
             parent_id: r.get(18)?,
+            original_request_blob: r.get(19)?,
+            original_request_size: r.get(20)?,
         })
     }
 
@@ -428,6 +437,12 @@ impl RawExchange {
             request_blob: parse_id(&self.request_blob)?,
             request_size: to_u64(self.request_size)?,
             request_truncated: self.request_truncated,
+            original_request_blob: self
+                .original_request_blob
+                .as_deref()
+                .map(parse_id)
+                .transpose()?,
+            original_request_size: self.original_request_size.map(to_u64).transpose()?,
             response_blob: self.response_blob.as_deref().map(parse_id).transpose()?,
             response_size: self.response_size.map(to_u64).transpose()?,
             response_truncated: self.response_truncated,

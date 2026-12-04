@@ -5,11 +5,14 @@
 //! here is enforced for every client.
 
 mod capture;
+mod holds;
 mod intercept;
 mod repeater;
 mod service;
 
+pub use holds::{HoldRules, InterceptSession};
 pub use intercept::InterceptMode;
+pub use krypton_proxy::HeldRequest;
 pub use krypton_proxy::client::ClientOptions;
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
 pub use service::{
