@@ -1,0 +1,269 @@
+use std::time::Duration;
+
+use krypton_application::Krypton;
+use krypton_domain::Actor;
+use krypton_mcp_server::{McpServer, SUPPORTED_PROTOCOL_VERSIONS};
+use krypton_proxy::{CapturedExchange, CapturedMessage};
+use krypton_scope::{HostMatcher, ScopeRule};
+use serde_json::{Value, json};
+
+fn setup() -> (tempfile::TempDir, Krypton, McpServer) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let app = Krypton::init(dir.path(), "mcp-test", &Actor::Cli).expect("init");
+    let request = b"GET http://shop.test/cart HTTP/1.1\r\nHost: shop.test\r\nAuthorization: Bearer abc\r\n\r\n";
+    app.capture_sink().record(CapturedExchange {
+        started_at: time::OffsetDateTime::now_utc(),
+        duration: Duration::from_millis(3),
+        method: "GET".into(),
+        target: "http://shop.test/cart".into(),
+        host: "shop.test".into(),
+        port: 80,
+        protocol: "HTTP/1.1".into(),
+        request: CapturedMessage {
+            bytes: request.to_vec(),
+            total_len: request.len() as u64,
+            truncated: false,
+        },
+        response: None,
+        status: None,
+        error: Some("upstream timed out".into()),
+        tunnel: false,
+    });
+    let server = McpServer::new(app.clone());
+    (dir, app, server)
+}
+
+fn rpc(server: &mut McpServer, message: Value) -> Value {
+    let reply = server
+        .handle_line(&message.to_string())
+        .expect("a request gets a reply");
+    serde_json::from_str(&reply).expect("reply is JSON")
+}
+
+fn call(server: &mut McpServer, name: &str, arguments: Value) -> Value {
+    let reply = rpc(
+        server,
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": name, "arguments": arguments } }),
+    );
+    reply["result"].clone()
+}
+
+#[test]
+fn initialize_negotiates_version_and_names_the_client() {
+    let (_dir, app, mut server) = setup();
+    let reply = rpc(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "claude-code", "version": "1" } }
+        }),
+    );
+    assert_eq!(reply["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(reply["result"]["serverInfo"]["name"], "krypton");
+    assert!(reply["result"]["capabilities"]["tools"].is_object());
+
+    let old = rpc(
+        &mut server,
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "initialize", "params": { "protocolVersion": "1999-01-01" } }),
+    );
+    assert_eq!(
+        old["result"]["protocolVersion"],
+        SUPPORTED_PROTOCOL_VERSIONS[0]
+    );
+
+    // The client name from the first initialize was replaced by the second,
+    // which sent none.
+    call(&mut server, "get_scope", json!({}));
+    assert_eq!(app.audit_log(1, 0).expect("audit")[0].actor, "mcp");
+}
+
+#[test]
+fn notifications_get_no_reply_and_bad_input_gets_errors() {
+    let (_dir, _app, mut server) = setup();
+    assert!(
+        server
+            .handle_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+            .is_none()
+    );
+
+    let parse: Value =
+        serde_json::from_str(&server.handle_line("{nope").expect("reply")).expect("json");
+    assert_eq!(parse["error"]["code"], -32700);
+
+    let batch = rpc(
+        &mut server,
+        json!([{ "jsonrpc": "2.0", "id": 1, "method": "ping" }]),
+    );
+    assert_eq!(batch["error"]["code"], -32600);
+
+    let version = rpc(
+        &mut server,
+        json!({ "jsonrpc": "1.0", "id": 1, "method": "ping" }),
+    );
+    assert_eq!(version["error"]["code"], -32600);
+
+    let unknown = rpc(
+        &mut server,
+        json!({ "jsonrpc": "2.0", "id": "a", "method": "resources/list" }),
+    );
+    assert_eq!(unknown["error"]["code"], -32601);
+    assert_eq!(unknown["id"], "a");
+
+    let ping = rpc(
+        &mut server,
+        json!({ "jsonrpc": "2.0", "id": 3, "method": "ping" }),
+    );
+    assert_eq!(ping["result"], json!({}));
+}
+
+#[test]
+fn tools_are_listed_with_schemas() {
+    let (_dir, _app, mut server) = setup();
+    let reply = rpc(
+        &mut server,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+    );
+    let tools = reply["result"]["tools"].as_array().expect("tools");
+    let names: Vec<_> = tools
+        .iter()
+        .map(|t| t["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "get_project_overview",
+            "get_scope",
+            "validate_target",
+            "search_traffic",
+            "get_recent_traffic",
+            "get_request",
+            "get_response"
+        ]
+    );
+    for tool in tools {
+        assert_eq!(tool["inputSchema"]["type"], "object");
+        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+    }
+}
+
+#[test]
+fn traffic_tools_return_structured_redacted_results() {
+    let (_dir, _app, mut server) = setup();
+
+    let recent = call(&mut server, "get_recent_traffic", json!({}));
+    assert_eq!(recent["isError"], false);
+    let exchanges = recent["structuredContent"]["exchanges"]
+        .as_array()
+        .expect("list");
+    assert_eq!(exchanges.len(), 1);
+    assert_eq!(exchanges[0]["url"], "http://shop.test/cart");
+    assert_eq!(exchanges[0]["error"], "upstream timed out");
+    let id = exchanges[0]["id"].as_str().expect("id").to_string();
+
+    let found = call(
+        &mut server,
+        "search_traffic",
+        json!({ "url_contains": "CART", "limit": 1 }),
+    );
+    assert_eq!(
+        found["structuredContent"]["exchanges"]
+            .as_array()
+            .expect("list")
+            .len(),
+        1
+    );
+    assert_eq!(found["structuredContent"]["next_offset"], 1);
+    let none = call(
+        &mut server,
+        "search_traffic",
+        json!({ "in_scope_only": true }),
+    );
+    assert!(
+        none["structuredContent"]["exchanges"]
+            .as_array()
+            .expect("list")
+            .is_empty()
+    );
+
+    let request = call(&mut server, "get_request", json!({ "exchange_id": id }));
+    let content = request["structuredContent"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("Authorization: [redacted]"));
+    assert!(!content.contains("Bearer abc"));
+    assert_eq!(request["structuredContent"]["redacted_headers"], 1);
+    assert!(
+        request["structuredContent"]["notice"]
+            .as_str()
+            .expect("notice")
+            .contains("untrusted")
+    );
+
+    let response = call(&mut server, "get_response", json!({ "exchange_id": id }));
+    assert_eq!(response["structuredContent"]["present"], false);
+}
+
+#[test]
+fn scope_tools_explain_decisions() {
+    let (_dir, app, mut server) = setup();
+    let rule = ScopeRule::include(HostMatcher::exact("shop.test").expect("host"));
+    app.add_scope_rule(&Actor::Cli, rule).expect("add");
+
+    let scope = call(&mut server, "get_scope", json!({}));
+    assert_eq!(scope["structuredContent"]["version"], 1);
+    assert!(
+        scope["structuredContent"]["rules"][0]["description"]
+            .as_str()
+            .expect("description")
+            .contains("shop.test")
+    );
+
+    let inside = call(
+        &mut server,
+        "validate_target",
+        json!({ "url": "http://shop.test/x" }),
+    );
+    assert_eq!(inside["structuredContent"]["verdict"], "in_scope");
+
+    let redirect = call(
+        &mut server,
+        "validate_target",
+        json!({ "url": "https://elsewhere.test/", "redirect_from": "http://shop.test/login" }),
+    );
+    assert_eq!(redirect["structuredContent"]["verdict"], "not_included");
+}
+
+#[test]
+fn tool_errors_are_reported_and_audited() {
+    let (_dir, app, mut server) = setup();
+
+    let bad_id = call(&mut server, "get_request", json!({ "exchange_id": "nope" }));
+    assert_eq!(bad_id["isError"], true);
+
+    let extra = call(&mut server, "get_scope", json!({ "surprise": 1 }));
+    assert_eq!(extra["isError"], true);
+
+    let bad_url = call(&mut server, "validate_target", json!({ "url": "ftp://x/" }));
+    assert_eq!(bad_url["isError"], true);
+
+    let unknown = rpc(
+        &mut server,
+        json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "run_shell" } }),
+    );
+    assert_eq!(unknown["error"]["code"], -32602);
+
+    let log = app.audit_log(10, 0).expect("audit");
+    let actions: Vec<_> = log
+        .iter()
+        .map(|e| (e.action.as_str(), e.outcome.as_str()))
+        .collect();
+    assert_eq!(
+        &actions[..3],
+        &[
+            ("mcp.validate_target", "failed"),
+            ("mcp.get_scope", "failed"),
+            ("mcp.get_request", "failed"),
+        ]
+    );
+    assert_eq!(log[0].target.as_deref(), Some("ftp://x/"));
+}
