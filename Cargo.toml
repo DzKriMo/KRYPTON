@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["apps/*", "crates/*"]
-exclude = ["fuzz"]
+members = ["apps/cli", "crates/*"]
+# These need extra toolchains or system libraries and build on their own.
+exclude = ["apps/desktop", "fuzz", "spikes"]
 
 [workspace.package]
 version = "0.1.0"

@@ -11,7 +11,7 @@ use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery};
 use krypton_http_model::crlf_head;
 use krypton_proxy::{Interceptor, Proxy, ProxyConfig};
 use krypton_scope::{HostMatcher, PathPrefix, RuleAction, Scheme, ScopeRule, Verdict};
-use krypton_tls::{CA_CERT_FILE, CA_KEY_FILE, CertificateAuthority};
+use krypton_tls::{CA_CERT_FILE, CA_KEY_FILE, CertificateAuthority, default_ca_dir};
 
 use crate::output::{audit_line, exchange_line, timestamp};
 use crate::{
@@ -204,9 +204,7 @@ pub fn proxy(project: &Path, args: ProxyArgs) -> Result<()> {
 fn ca_dir(args: &CaDir) -> Result<PathBuf> {
     match &args.ca_dir {
         Some(dir) => Ok(dir.clone()),
-        None => dirs::data_local_dir()
-            .map(|d| d.join("krypton").join("ca"))
-            .context("could not find a local data directory; pass --ca-dir"),
+        None => default_ca_dir().context("could not find a local data directory; pass --ca-dir"),
     }
 }
 

@@ -14,7 +14,6 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-dirs.workspace = true
 krypton-application.workspace = true
 krypton-domain.workspace = true
 krypton-http-model.workspace = true

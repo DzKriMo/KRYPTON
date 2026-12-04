@@ -686,7 +686,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "dirs",
  "krypton-application",
  "krypton-domain",
  "krypton-http-model",
@@ -806,6 +805,7 @@ name = "krypton-tls"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "dirs",
  "rcgen",
  "rustls",
  "tempfile",

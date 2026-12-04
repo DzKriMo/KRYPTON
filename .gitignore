@@ -2,3 +2,4 @@
 *.krypton-tmp
 .env
 .claude/
+.vite/

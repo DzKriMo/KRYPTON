@@ -44,6 +44,13 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> CaError + '_ {
     }
 }
 
+/// Where the CA lives unless the user says otherwise: a `krypton/ca`
+/// folder in the user's local (not roaming) data directory, so the key is
+/// never synced to other machines.
+pub fn default_ca_dir() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|d| d.join("krypton").join("ca"))
+}
+
 /// A KRYPTON certificate authority: its certificate and the key that
 /// signs per-host certificates.
 pub struct CertificateAuthority {
