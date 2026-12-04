@@ -1,0 +1,203 @@
+//! `krypton`: command line client for KRYPTON projects.
+
+mod commands;
+mod output;
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use tracing_subscriber::EnvFilter;
+
+#[derive(Parser)]
+#[command(
+    name = "krypton",
+    version,
+    about = "Web application security testing workbench"
+)]
+struct Cli {
+    /// Project directory.
+    #[arg(
+        long,
+        short = 'p',
+        global = true,
+        env = "KRYPTON_PROJECT",
+        default_value = "."
+    )]
+    project: PathBuf,
+
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Create a new project.
+    Init {
+        /// Directory to create the project in.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Project name. Defaults to the directory name.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Show a summary of the project.
+    Status,
+    /// Manage and test scope rules.
+    #[command(subcommand)]
+    Scope(ScopeCommand),
+    /// Run the capture proxy.
+    Proxy(ProxyArgs),
+    /// Browse captured traffic.
+    #[command(subcommand)]
+    Traffic(TrafficCommand),
+    /// Show the audit log, newest first.
+    Audit {
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+    /// Model Context Protocol server.
+    #[command(subcommand)]
+    Mcp(McpCommand),
+}
+
+#[derive(Subcommand)]
+enum ScopeCommand {
+    /// List rules in evaluation order.
+    List,
+    /// Add an include or exclude rule.
+    Add(AddRuleArgs),
+    /// Remove a rule by id.
+    Remove { id: uuid::Uuid },
+    /// Explain whether a URL is in scope.
+    Check {
+        url: String,
+        /// Treat URL as a redirect Location issued by this URL.
+        #[arg(long, value_name = "URL")]
+        from: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ActionArg {
+    Include,
+    Exclude,
+}
+
+#[derive(Args)]
+#[group(id = "host_matcher", required = true, multiple = false)]
+struct HostArgs {
+    /// Match exactly this host name.
+    #[arg(long, group = "host_matcher")]
+    host: Option<String>,
+    /// Match this domain and all of its subdomains.
+    #[arg(long, group = "host_matcher")]
+    domain: Option<String>,
+    /// Match an IP address or CIDR network, for example 10.0.0.0/8.
+    #[arg(long, group = "host_matcher")]
+    ip: Option<String>,
+}
+
+#[derive(Args)]
+struct AddRuleArgs {
+    action: ActionArg,
+    #[command(flatten)]
+    host: HostArgs,
+    /// Limit the rule to http or https.
+    #[arg(long)]
+    scheme: Option<String>,
+    #[arg(long)]
+    port: Option<u16>,
+    /// Limit the rule to a path prefix, matched on whole segments.
+    #[arg(long)]
+    path: Option<String>,
+}
+
+#[derive(Args)]
+struct ProxyArgs {
+    /// Address to listen on.
+    #[arg(long, default_value = "127.0.0.1:8080")]
+    listen: SocketAddr,
+    /// Allow listening on a non-loopback address. Anyone who can reach it
+    /// can then use the proxy and have their traffic recorded.
+    #[arg(long)]
+    allow_remote: bool,
+    /// Bytes kept per request or response; the rest is forwarded but not
+    /// stored.
+    #[arg(long, default_value_t = 10 * 1024 * 1024)]
+    max_capture_bytes: usize,
+}
+
+#[derive(Subcommand)]
+enum TrafficCommand {
+    /// List captured exchanges, newest first.
+    List(TrafficFilter),
+    /// Show one exchange.
+    Show {
+        id: String,
+        /// Show credential headers instead of redacting them. Audited.
+        #[arg(long)]
+        reveal: bool,
+    },
+}
+
+#[derive(Args)]
+struct TrafficFilter {
+    #[arg(long)]
+    host: Option<String>,
+    #[arg(long)]
+    method: Option<String>,
+    #[arg(long)]
+    status: Option<u16>,
+    /// Case-insensitive URL substring.
+    #[arg(long)]
+    search: Option<String>,
+    /// Only exchanges that were in scope when captured.
+    #[arg(long)]
+    in_scope: bool,
+    #[arg(long, default_value_t = 50)]
+    limit: u32,
+    #[arg(long, default_value_t = 0)]
+    offset: u32,
+}
+
+#[derive(Subcommand)]
+enum McpCommand {
+    /// Serve MCP for the project. Stdout carries protocol messages only;
+    /// logs go to stderr.
+    Serve {
+        #[arg(long, value_enum, default_value_t = Transport::Stdio)]
+        transport: Transport,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Transport {
+    Stdio,
+}
+
+fn init_logging(default: &str) {
+    let filter = EnvFilter::try_from_env("KRYPTON_LOG").unwrap_or_else(|_| EnvFilter::new(default));
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(filter)
+        .init();
+}
+
+fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    let quiet = matches!(cli.command, Command::Mcp(_));
+    init_logging(if quiet { "warn" } else { "info" });
+
+    match cli.command {
+        Command::Init { dir, name } => commands::init(&dir, name),
+        Command::Status => commands::status(&cli.project),
+        Command::Scope(cmd) => commands::scope(&cli.project, cmd),
+        Command::Proxy(args) => commands::proxy(&cli.project, args),
+        Command::Traffic(cmd) => commands::traffic(&cli.project, cmd),
+        Command::Audit { limit } => commands::audit(&cli.project, limit),
+        Command::Mcp(McpCommand::Serve { transport }) => match transport {
+            Transport::Stdio => commands::mcp_stdio(&cli.project),
+        },
+    }
+}

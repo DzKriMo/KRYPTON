@@ -1,0 +1,28 @@
+[package]
+name = "krypton"
+description = "KRYPTON command line interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "krypton"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+krypton-application.workspace = true
+krypton-domain.workspace = true
+krypton-mcp-server.workspace = true
+krypton-proxy.workspace = true
+krypton-scope.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true
