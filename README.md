@@ -26,6 +26,10 @@ server and a first desktop app. There is no crawler or scanner yet. See
   [TLS trust model](docs/architecture/tls-trust-model.md).
 - **Traffic history.** Search by host, method, status, URL text and scope.
   Credential headers are redacted on display unless you ask to see them.
+- **Site map.** Endpoints found in history, grouped by host and path, one
+  per method and path template (`/users/{n}`). Each shows status codes,
+  content types, parameter names by location and the raw URLs behind it,
+  with scope evaluated against the current rules.
 - **WebSockets.** Every message of a WebSocket connection is recorded
   against the handshake that opened it, in both directions. The desktop
   app can send your own messages into a live connection. `ws://` through
@@ -39,7 +43,7 @@ server and a first desktop app. There is no crawler or scanner yet. See
   revealed secrets and every MCP tool call are written to an append-only
   log.
 - **MCP.** A stdio server with tools for the project overview, scope,
-  target validation, captured traffic and WebSocket messages. Two more tools send requests,
+  target validation, captured traffic, the site map and WebSocket messages. Two more tools send requests,
   but only after a person allows it for the project.
 
 ## Building
@@ -77,6 +81,8 @@ krypton proxy --listen 127.0.0.1:8081 --intercept-https
 krypton traffic list --in-scope
 krypton traffic show <id>
 krypton traffic ws <id>     # messages of a WebSocket connection
+krypton sitemap list --in-scope
+krypton sitemap show <endpoint-id>
 
 # Send a captured request again, or a hand-written one.
 krypton replay <id>

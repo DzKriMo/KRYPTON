@@ -88,6 +88,19 @@ person forwards it, edits it or drops it (ADR 0005). The application layer
 supplies the rules, backed by scope, and audits each decision. Held
 requests that get no answer are dropped, so the default is never to send.
 
+## Site map
+
+When the application stores an exchange, from the proxy or the Repeater,
+`application::sitemap` derives an observation from the bytes still in
+memory: origin, method, a path template with identifier segments
+replaced, parameter names from the query, cookies and body, the status
+and the response content type. Storage adds it to the endpoint tables in
+one transaction. Reading the site map is then a single query, with scope
+evaluated on the way out against the current policy. The index has its
+own version in the project settings; when the extraction rules change,
+the version goes up and the index is rebuilt from history on the next
+open (ADR 0007).
+
 ## WebSockets
 
 When a request asks for a WebSocket upgrade and the server answers 101,

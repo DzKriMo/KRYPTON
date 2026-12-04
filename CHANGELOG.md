@@ -7,6 +7,14 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Site map: endpoints derived from history (origin, method and path
+  template), with hit counts, status codes, response content types,
+  parameter names by location and up to ten raw URLs each. Scope is
+  shown per endpoint and summarised per directory and host. Kept up to
+  date as traffic is stored, and built from history when an older project
+  is opened. Desktop Site map page, `krypton sitemap list|show|rebuild`,
+  and MCP tools `list_endpoints` and `get_endpoint`. Project schema
+  version 5.
 - WebSockets: messages in both directions are recorded against their
   handshake exchange, with fragments joined and client payloads unmasked.
   The desktop app shows them under the handshake and can send text or

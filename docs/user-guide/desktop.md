@@ -12,11 +12,12 @@ actor recorded as `desktop`.
 | Proxy | Start and stop the proxy, turn on HTTPS decryption, create the CA |
 | Intercept | Hold matching requests, edit them, forward or drop them |
 | Traffic | Live list of captured exchanges with filters; view request and response; replay; open in Repeater; WebSocket messages, and sending into a live connection |
+| Site map | Endpoints by host and path with methods, status codes, parameters and raw URLs; scope per node; open the latest request in Repeater |
 | Scope | Add and remove rules; check why a URL is in or out of scope, including redirects |
 | Repeater | Edit a raw request and send it to an in-scope target |
 | Audit log | Everything that changed the project or touched the network |
 
-`Ctrl+1` to `Ctrl+7` switch pages. `Ctrl+Enter` sends in Repeater and
+`Ctrl+1` to `Ctrl+8` switch pages. `Ctrl+Enter` sends in Repeater and
 forwards in Intercept.
 
 ## Intercepting requests
@@ -39,6 +40,20 @@ A request nobody decides on is dropped after 5 minutes, so nothing is sent
 without a decision. Turning intercept off forwards everything held,
 unchanged. Edited exchanges keep the original request next to what was
 sent, and every decision is in the audit log.
+
+## Site map
+
+The site map groups captured endpoints by origin and path. Each method
+is a button; select one to see how often it was seen, its status codes
+and content types, the names of the parameters it took (query, form,
+JSON, multipart and cookie) and the raw URLs behind the template.
+Segments that look like identifiers are folded together, so
+`/users/1` and `/users/2` appear once as `/users/{n}`.
+
+Hosts and directories say "out of scope" when nothing below them is in
+scope and "mixed" when some of it is. Scope uses the current rules, so a
+rule change shows up straight away. **Latest in Repeater** loads the most
+recent request for the endpoint, credentials included, and is audited.
 
 ## WebSockets
 

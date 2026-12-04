@@ -43,7 +43,8 @@ Goal: a manual engagement without needing another proxy.
 - [x] WebSocket message capture and sending into live connections
       ([ADR 0006](docs/decisions/0006-websockets.md))
 - [ ] Holding and editing WebSocket messages in flight
-- [ ] Site map and endpoint and parameter inventory
+- [x] Site map and endpoint and parameter inventory
+      ([ADR 0007](docs/decisions/0007-site-map.md))
 - [ ] Repeater tabs, collections, variables and response diff
 - [ ] Inspector: headers, cookies, JWT, parameters
 - [ ] Decoder and Comparer
