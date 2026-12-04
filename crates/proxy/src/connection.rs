@@ -559,7 +559,7 @@ async fn intercept_tunnel(
     intercept: &Intercept,
     context: &Context,
 ) {
-    let server_config = match intercept.interceptor.server_config(&tunnel.host) {
+    let server_config = match intercept.interceptor.server_config(&tunnel.host, false) {
         Ok(config) => config,
         Err(e) => {
             let message = format!("could not prepare interception: {e}");
