@@ -302,14 +302,18 @@ fn print_exchange(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<()> {
     };
     println!("{}", exchange_line(&record));
     println!(
-        "Source: {}, {}",
+        "Source: {}, {}, {}",
         record.source,
+        record.protocol,
         if record.in_scope {
             "in scope"
         } else {
             "out of scope"
         }
     );
+    if record.protocol == "HTTP/2" {
+        println!("HTTP/2 messages are shown in a normalized text form, not as wire bytes");
+    }
     if let Some(parent) = record.parent {
         println!("Derived from: {parent}");
     }

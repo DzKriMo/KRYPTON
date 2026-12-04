@@ -182,6 +182,12 @@ export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: Repeat
             {selected.summary.error && (
               <div className="banner error">{selected.summary.error}</div>
             )}
+            {selected.summary.protocol === "HTTP/2" && (
+              <p className="muted small pad">
+                HTTP/2: messages are shown in a normalized text form, not as the bytes on
+                the wire. Replay sends the request as HTTP/1.1.
+              </p>
+            )}
             {selected.summary.parent && (
               <p className="muted small pad">Derived from {selected.summary.parent}</p>
             )}

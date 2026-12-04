@@ -26,6 +26,7 @@ export interface ExchangeSummary {
   url: string;
   host: string;
   port: number;
+  protocol: string;
   status: number | null;
   inScope: boolean;
   startedAt: string;

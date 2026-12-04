@@ -69,6 +69,38 @@ pub fn default_client_options() -> Result<ClientOptions, AppError> {
     Ok(ClientOptions::new(tls))
 }
 
+/// Turns a recorded HTTP/2 request into an HTTP/1.1 one so Repeater can
+/// send it: the version token becomes `HTTP/1.1`, and a body without a
+/// length gets a `Content-Length`, since HTTP/2 carries lengths in its
+/// frames instead.
+fn http1_from_http2(recorded: &[u8]) -> Vec<u8> {
+    let head_len = krypton_http_model::find_head_end(recorded).unwrap_or(recorded.len());
+    let (head, body) = recorded.split_at(head_len);
+    let line_end = head
+        .iter()
+        .position(|&b| b == b'\n')
+        .map_or(head.len(), |i| i + 1);
+    let (line, headers) = head.split_at(line_end);
+    let line = String::from_utf8_lossy(line);
+    let line = line.trim_end();
+    let line = line.strip_suffix(" HTTP/2").unwrap_or(line);
+
+    let mut out = format!("{line} HTTP/1.1\r\n").into_bytes();
+    let headers_only = headers.strip_suffix(b"\r\n").unwrap_or(headers);
+    out.extend_from_slice(headers_only);
+    let has_length = String::from_utf8_lossy(headers).lines().any(|l| {
+        let name = l.split(':').next().unwrap_or_default().trim();
+        name.eq_ignore_ascii_case("content-length")
+            || name.eq_ignore_ascii_case("transfer-encoding")
+    });
+    if !body.is_empty() && !has_length {
+        out.extend_from_slice(format!("content-length: {}\r\n", body.len()).as_bytes());
+    }
+    out.extend_from_slice(b"\r\n");
+    out.extend_from_slice(body);
+    out
+}
+
 fn source_for(actor: &Actor) -> Source {
     match actor {
         Actor::Mcp(_) => Source::Mcp,
@@ -219,7 +251,12 @@ impl Krypton {
             AppError::Invalid(format!("stored URL `{}` is invalid: {e}", record.url))
         })?;
         let target = format!("{}://{}:{}", url.scheme(), record.host, record.port);
-        let request = self.store().blob(record.request_blob)?;
+        let stored = self.store().blob(record.request_blob)?;
+        let request = if record.protocol == "HTTP/2" {
+            http1_from_http2(&stored)
+        } else {
+            stored
+        };
         self.send_request(
             actor,
             SendRequest {
@@ -230,5 +267,33 @@ impl Krypton {
             options,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::http1_from_http2;
+
+    #[test]
+    fn http2_records_become_http1_requests() {
+        let recorded = b"POST /cart HTTP/2\r\nhost: shop.test\r\ncookie: a=1\r\n\r\n{\"id\":1}";
+        assert_eq!(
+            String::from_utf8(http1_from_http2(recorded)).expect("utf8"),
+            "POST /cart HTTP/1.1\r\nhost: shop.test\r\ncookie: a=1\r\ncontent-length: 8\r\n\r\n{\"id\":1}"
+        );
+    }
+
+    #[test]
+    fn existing_lengths_and_empty_bodies_are_left_alone() {
+        let get = b"GET / HTTP/2\r\nhost: shop.test\r\n\r\n";
+        assert_eq!(
+            http1_from_http2(get),
+            b"GET / HTTP/1.1\r\nhost: shop.test\r\n\r\n"
+        );
+        let sized = b"PUT /x HTTP/2\r\nhost: a\r\ncontent-length: 2\r\n\r\nhi";
+        assert_eq!(
+            http1_from_http2(sized),
+            b"PUT /x HTTP/1.1\r\nhost: a\r\ncontent-length: 2\r\n\r\nhi"
+        );
     }
 }
