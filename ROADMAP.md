@@ -1,46 +1,81 @@
 # Roadmap
 
-Milestones are capability gates, not dates. The full plan is in section 15
-of the [specification](docs/specification-v0.1.md).
+Milestones are capability gates, not dates. The longer design is in the
+[specification](docs/specification-v0.1.md).
 
-## Now: first vertical slice
+## Where KRYPTON aims to be better than existing tools
+
+Matching every Burp Suite feature would take years and still leave KRYPTON
+second. The plan is parity on what testers use every day, then a lead
+where established tools are weak:
+
+- **AI agents under real control.** MCP is part of the core. Scope,
+  quotas, approvals and the audit log are enforced by the engine, not by
+  the client.
+- **Findings you can trust.** Every finding carries the exact requests
+  that reproduce it. Nothing is marked confirmed without a confirmation
+  step.
+- **Built for automation.** Everything the desktop app does also works
+  from the CLI and MCP, and an assessment can be described in a file and
+  run in CI.
+- **Open.** Checks and plugins are readable and reviewable, and plugins
+  run sandboxed with declared permissions.
+
+## Done: first vertical slice
 
 - [x] Workspace, domain types, CI
 - [x] Scope engine with tests for encodings, redirects and IP forms
 - [x] HTTP/1.x message model and framing
-- [x] Capture proxy (plain HTTP, CONNECT tunnels)
-- [x] Project storage and audit log
-- [x] CLI
-- [x] MCP stdio server with read-only tools
-- [x] Verify the MCP flow end to end in Claude Code
+- [x] Capture proxy with HTTPS interception
+- [x] Project storage, schema migrations and audit log
+- [x] CLI, MCP server (read and, when allowed, send) and desktop app
+- [x] Repeater with scope checks on every send
+- [x] Property tests and fuzz targets for the parsers and scope
+- [x] HTTP/2 spike and [ADR 0004](docs/decisions/0004-http2-support.md)
 
-## Next: proxy and traffic
+## Phase A: daily-driver parity
 
-- [x] HTTPS interception following the
-      [TLS trust model](docs/architecture/tls-trust-model.md)
-- [x] HTTP/2 spike and decision record
-- [ ] HTTP/2 relaying as decided in
-      [ADR 0004](docs/decisions/0004-http2-support.md)
-- [x] Fuzz the head parser, framing and chunked relay
+Goal: a manual engagement without needing another proxy.
+
+- [ ] Intercept and edit requests in flight, with hold rules
+- [ ] HTTP/2 relaying as decided in ADR 0004
+- [ ] WebSocket message capture, editing and replay
+- [ ] Site map and endpoint and parameter inventory
+- [ ] Repeater tabs, collections, variables and response diff
+- [ ] Inspector: headers, cookies, JWT, parameters
+- [ ] Decoder and Comparer
+- [ ] Match-and-replace rules, upstream proxy, proxy authentication
+- [ ] Installers, signed releases and updates
+
+## Phase B: attack tooling
+
+- [ ] Job engine with pause, resume, cancel and engine-enforced rate limits
+- [ ] Intruder: sniper, battering ram, pitchfork, cluster bomb; payload
+      processors; grep and extract rules
+- [ ] Crawler with a headless browser and API discovery (OpenAPI,
+      GraphQL, JavaScript)
+- [ ] Session handling: login macros, token refresh, multiple roles
+- [ ] Access-control testing: replay traffic as each role and diff the
+      results
+
+## Phase C: scanner
+
+- [ ] Passive checks (headers, cookies, CORS, leaks, JWT)
+- [ ] Active checks with a written confirmation standard for each
+- [ ] Self-hostable out-of-band callback service
+- [ ] Findings with reproduction steps, evidence and confidence
+- [ ] Public benchmark against deliberately vulnerable apps, with method
+
+## Phase D: what sets KRYPTON apart
+
+- [ ] Agent workflow over MCP: surface summary, approved test plans with
+      budgets, safe actions, labelled hypotheses
+- [ ] Assessments as code, run headless in CI with finding diffs
+- [ ] Shared projects for teams
+- [ ] WASM plugins with declared permissions
+- [ ] Reports in Markdown, HTML and JSON with redaction
+
+## Housekeeping
+
 - [ ] History retention limits and blob cleanup
 - [ ] Project export with redaction
-
-## Then: Repeater and controlled MCP actions
-
-- [x] Request execution service shared by Repeater and MCP
-- [x] Scope and policy checks on every outgoing request
-- [x] Per-project switch and per-session quota for MCP actions that send
-      traffic
-- [ ] Job model with cancellation for long-running work (crawls, scans)
-
-## Desktop
-
-- [x] Tauri shell with proxy controls, live traffic, scope, Repeater and
-      audit log
-- [ ] Installers for Windows, macOS and Linux
-- [ ] Inspector views (headers, cookies, JSON, JWT) next to raw text
-
-## Later
-
-Crawler, Intruder, passive and active scanner, findings and reports, WASM
-plugins. See the specification.
