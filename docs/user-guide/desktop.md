@@ -14,7 +14,7 @@ actor recorded as `desktop`.
 | Traffic | Live list of captured exchanges with filters; view request and response; replay; open in Repeater; WebSocket messages, and sending into a live connection |
 | Site map | Endpoints by host and path with methods, status codes, parameters and raw URLs; scope per node; open the latest request in Repeater |
 | Scope | Add and remove rules; check why a URL is in or out of scope, including redirects |
-| Repeater | Edit a raw request and send it to an in-scope target |
+| Repeater | Tabs of raw requests saved in the project, collections, variables, send history and side by side diff |
 | Audit log | Everything that changed the project or touched the network |
 
 `Ctrl+1` to `Ctrl+8` switch pages. `Ctrl+Enter` sends in Repeater and
@@ -54,6 +54,28 @@ Hosts and directories say "out of scope" when nothing below them is in
 scope and "mixed" when some of it is. Scope uses the current rules, so a
 rule change shows up straight away. **Latest in Repeater** loads the most
 recent request for the endpoint, credentials included, and is audited.
+
+## Repeater
+
+Each tab holds a target and a raw request and is saved in the project as
+you type. Double-click a tab to rename it. A request sent here from
+Traffic or the site map opens in a new tab.
+
+Pick a collection in the editor toolbar to keep a tab after closing it;
+closing a tab that is in no collection deletes it. **Collections** lists
+every collection and its tabs, and opens closed ones again. Deleting a
+collection deletes its closed tabs and leaves open ones open.
+
+**Variables** holds values such as tokens. With the tab's Variables box
+ticked, every `{{name}}` with a defined name is replaced in the target and
+request when you send. Anything else in double braces, such as `{{7*7}}`,
+is sent exactly as typed. The audit log records when a variable changes,
+by name only.
+
+The response side lists every send from the tab. **Compare** puts two of
+them side by side, responses or requests, with removed lines on the left
+and added ones on the right. Credential headers are redacted on both
+sides unless you press **Reveal**, which is audited.
 
 ## WebSockets
 

@@ -21,6 +21,7 @@ defend against and where. It will grow with the code.
 | Proxy exposed to the network | Binds to loopback by default; other addresses need `--allow-remote` |
 | Memory exhaustion from large bodies | Bodies are streamed; only the first `max_capture_bytes` of each message is kept |
 | Scope bypass with encodings, dot segments, alternate IP forms or redirects | WHATWG URL parsing, conservative handling of ambiguous paths, redirects judged by destination; covered by tests |
+| Secrets in project variables leaking | Variable values are never written to the audit log or exposed through MCP; MCP sends never expand variables; values are stored in the project database, like captured traffic |
 | Secrets copied into the site map | Only parameter names are indexed, never values; raw URLs kept for each endpoint are the ones already in history |
 | Credentials leaking from history | Credential headers redacted on display and in MCP output by default; revealing them is audited |
 | Prompt injection in captured content steering an AI client | MCP tools are read-only, content is labelled untrusted, and nothing an AI client sends can change scope or settings |

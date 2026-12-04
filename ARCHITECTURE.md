@@ -101,6 +101,15 @@ own version in the project settings; when the extraction rules change,
 the version goes up and the index is rebuilt from history on the next
 open (ADR 0007).
 
+## Repeater workspace
+
+Repeater tabs, collections and project variables are rows in the project
+database. A send from a tab goes through the same `send_request` as every
+other send: variables are expanded first when asked for, then the target
+is scope-checked, and the exchange is linked to the tab's history. The
+diff between two stored messages is computed in the application layer, so
+the desktop app, the CLI and MCP all see the same result (ADR 0008).
+
 ## WebSockets
 
 When a request asks for a WebSocket upgrade and the server answers 101,

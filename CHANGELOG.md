@@ -7,6 +7,15 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Repeater workspace: several tabs that are saved in the project, named
+  collections that keep tabs after they are closed, and a send history
+  per tab. Project variables written `{{name}}` are filled in at send
+  time (`krypton vars`, `krypton send --vars`); undefined names and
+  template payloads such as `{{7*7}}` are sent as typed. Variable changes
+  are audited by name only, and MCP clients cannot use them. Side by side
+  line diff of any two requests or responses in the desktop app,
+  `krypton diff` and the MCP tool `compare_exchanges`. Project schema
+  version 6.
 - Site map: endpoints derived from history (origin, method and path
   template), with hit counts, status codes, response content types,
   parameter names by location and up to ten raw URLs each. Scope is

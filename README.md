@@ -37,8 +37,13 @@ server and a first desktop app. There is no crawler or scanner yet. See
 - **Intercept.** Hold in-scope requests in the desktop app, edit them, then
   forward or drop them. History keeps both the original and what was sent.
 - **Repeater.** Send a raw request to an in-scope target, or replay a
-  captured one, from the CLI or through MCP. Replays link back to the
-  exchange they came from.
+  captured one, from the desktop app, the CLI or through MCP. Replays link
+  back to the exchange they came from. In the desktop app, Repeater tabs
+  are saved in the project, can be grouped into collections and keep
+  their own send history.
+- **Variables and diff.** Project variables written `{{name}}` fill in
+  tokens and other values at send time. Any two requests or responses can
+  be compared side by side.
 - **Audit log.** Scope changes, proxy runs, sends (allowed and refused),
   revealed secrets and every MCP tool call are written to an append-only
   log.
@@ -87,6 +92,11 @@ krypton sitemap show <endpoint-id>
 # Send a captured request again, or a hand-written one.
 krypton replay <id>
 krypton send --target http://app.local:8080 --file request.txt
+
+# Fill in {{token}} from project variables, and compare two responses.
+krypton vars set token eyJhbGciOi...
+krypton send --target http://app.local:8080 --file request.txt --vars
+krypton diff <id> <other-id>
 
 krypton audit
 ```

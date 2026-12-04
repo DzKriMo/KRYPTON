@@ -45,11 +45,13 @@ as a subprocess and talks to it on stdin and stdout.
 | `get_response` | Raw response of one exchange, credential headers redacted |
 | `list_endpoints` | The site map: one entry per origin, method and path template, with counts and scope |
 | `get_endpoint` | Parameter names, status codes, content types and raw URLs of one endpoint |
+| `compare_exchanges` | Line diff between the requests or responses of two exchanges, credential headers redacted |
 | `get_websocket_messages` | Messages of a WebSocket connection, in order, given its handshake exchange |
 | `send_request` | Sends a raw request to an in-scope target and returns the response |
 | `replay_exchange` | Sends a captured request again, unchanged, and returns the response |
 
-The first ten tools are read-only. MCP clients cannot send WebSocket
+The first eleven tools are read-only. MCP clients cannot read or use
+project variables. MCP clients cannot send WebSocket
 messages; only the desktop app, which runs the proxy, can. None of the tools can change scope or
 settings, or reveal redacted values.
 
