@@ -4,6 +4,7 @@
 //! None of them talk to storage or engines directly, so a rule enforced
 //! here is enforced for every client.
 
+mod access;
 mod capture;
 mod crawler;
 mod diff;
@@ -21,6 +22,7 @@ mod variables;
 mod websocket;
 mod workspace;
 
+pub use access::{ANONYMOUS, AccessCell, AccessRow, verdict as access_verdict};
 pub use diff::{
     CompareMode, CompareOptions, Comparison, DiffKind, DiffLine, DiffRow, DiffSide,
     compare_content, diff_lines, diff_text,

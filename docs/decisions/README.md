@@ -22,3 +22,4 @@ changes, add a new record that supersedes the old one.
 | [0014](0014-job-engine-and-intruder.md) | Job engine and Intruder | Accepted |
 | [0015](0015-crawler.md) | Crawler | Accepted |
 | [0016](0016-roles-and-sessions.md) | Roles and sessions | Accepted |
+| [0017](0017-access-control-testing.md) | Access-control testing | Accepted |

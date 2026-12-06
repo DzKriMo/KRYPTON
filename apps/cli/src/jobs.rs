@@ -6,14 +6,15 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use krypton_application::{Krypton, ResultOrder, ResultQuery, StartedJob};
 use krypton_domain::{
-    Actor, CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus, PayloadProcessor,
-    PayloadSet, PayloadSource, default_exclude,
+    AccessSpec, AccessVerdict, Actor, CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult,
+    JobStatus, PayloadProcessor, PayloadSet, PayloadSource, TrafficQuery, default_exclude,
 };
 use uuid::Uuid;
 
 use crate::commands::open;
+use crate::commands::parse_exchange_id;
 use crate::output::timestamp;
-use crate::{CrawlArgs, IntruderArgs, JobsCommand, SortArg};
+use crate::{AccessCommand, CrawlArgs, IntruderArgs, JobsCommand, SortArg};
 
 /// Reads `list:PATH` (one payload per line) or
 /// `numbers:FROM:TO[:STEP[:WIDTH]]`.
@@ -272,6 +273,78 @@ pub fn crawl(project: &Path, args: CrawlArgs) -> Result<()> {
     Ok(())
 }
 
+pub fn access(project: &Path, cmd: AccessCommand) -> Result<()> {
+    let app = open(project)?;
+    let id = match cmd {
+        AccessCommand::Show { id, same_only } => {
+            return print_matrix(&app, parse_job(&id)?, same_only);
+        }
+        AccessCommand::Run(args) => {
+            let mut exchanges = args
+                .exchange
+                .iter()
+                .map(|e| parse_exchange_id(e))
+                .collect::<Result<Vec<_>>>()?;
+            if args.host.is_some() || args.url.is_some() {
+                let found = app.access_candidates(
+                    &TrafficQuery {
+                        host: args.host.clone(),
+                        url_contains: args.url.clone(),
+                        limit: args.limit,
+                        ..Default::default()
+                    },
+                    args.include_unsafe,
+                )?;
+                exchanges.extend(found.into_iter().map(|r| r.id));
+            }
+            if exchanges.is_empty() {
+                bail!("no requests to test; give --exchange or --host");
+            }
+            let spec = AccessSpec {
+                exchanges,
+                roles: args.role.clone(),
+                anonymous: !args.no_anonymous,
+                include_unsafe: args.include_unsafe,
+            };
+            let limits = limits_from(args.rate, args.concurrency, None);
+            let options = app.client_options()?;
+            let job = app.start_access_test(&Actor::Cli, &args.name, &spec, limits, options)?;
+            let id = job.id();
+            run_in_foreground(&app, job)?;
+            id
+        }
+    };
+    print_matrix(&app, id, false)
+}
+
+fn print_matrix(app: &Krypton, id: Uuid, same_only: bool) -> Result<()> {
+    let rows = app.access_matrix(id)?;
+    for row in rows {
+        let same = row.cells.iter().any(|c| c.verdict == AccessVerdict::Same);
+        if same_only && !same {
+            continue;
+        }
+        let original = row
+            .original_status
+            .map_or_else(|| "---".into(), |s| s.to_string());
+        println!("{} {}  (original {original})", row.method, row.url);
+        for cell in &row.cells {
+            let status = cell.status.map_or_else(|| "---".into(), |s| s.to_string());
+            let mark = if cell.verdict == AccessVerdict::Same {
+                "  <- check"
+            } else {
+                ""
+            };
+            println!(
+                "    {:<20} {status:>3}  {:<9}{mark}",
+                cell.role,
+                cell.verdict.as_str()
+            );
+        }
+    }
+    Ok(())
+}
+
 fn parse_job(text: &str) -> Result<Uuid> {
     Uuid::parse_str(text).with_context(|| format!("`{text}` is not a valid job id"))
 }
@@ -339,10 +412,10 @@ pub fn jobs(project: &Path, cmd: JobsCommand) -> Result<()> {
         }
         JobsCommand::Spec { id } => {
             let id = parse_job(&id)?;
-            let text = if app.job(id)?.kind == "crawl" {
-                serde_json::to_string_pretty(&app.crawl_spec(id)?)?
-            } else {
-                serde_json::to_string_pretty(&app.intruder_spec(id)?)?
+            let text = match app.job(id)?.kind.as_str() {
+                "crawl" => serde_json::to_string_pretty(&app.crawl_spec(id)?)?,
+                "access" => serde_json::to_string_pretty(&app.access_spec(id)?)?,
+                _ => serde_json::to_string_pretty(&app.intruder_spec(id)?)?,
             };
             println!("{text}");
         }

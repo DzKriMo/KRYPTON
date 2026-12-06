@@ -224,6 +224,66 @@ fn default_true() -> bool {
     true
 }
 
+/// Requests to send again as other roles (ADR 0017).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccessSpec {
+    /// Captured exchanges whose requests are sent again.
+    pub exchanges: Vec<ExchangeId>,
+    /// Roles to send each request as.
+    pub roles: Vec<String>,
+    /// Also send each request with no credentials at all.
+    #[serde(default = "default_true")]
+    pub anonymous: bool,
+    /// Also send requests whose method may change data, such as POST and
+    /// DELETE. Off by default.
+    #[serde(default)]
+    pub include_unsafe: bool,
+}
+
+/// How a response to a request sent as another role compares with the
+/// original response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessVerdict {
+    /// Same status and body: the role sees what the original user saw.
+    Same,
+    /// Same status, different body.
+    Similar,
+    /// Refused, or sent to a login page.
+    Denied,
+    /// A different status that is not a refusal.
+    Different,
+    /// No response.
+    Failed,
+}
+
+impl AccessVerdict {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AccessVerdict::Same => "same",
+            AccessVerdict::Similar => "similar",
+            AccessVerdict::Denied => "denied",
+            AccessVerdict::Different => "different",
+            AccessVerdict::Failed => "failed",
+        }
+    }
+}
+
+impl FromStr for AccessVerdict {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "same" => AccessVerdict::Same,
+            "similar" => AccessVerdict::Similar,
+            "denied" => AccessVerdict::Denied,
+            "different" => AccessVerdict::Different,
+            "failed" => AccessVerdict::Failed,
+            other => return Err(format!("unknown verdict `{other}`")),
+        })
+    }
+}
+
 /// One request of a job and what came back.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct JobResult {

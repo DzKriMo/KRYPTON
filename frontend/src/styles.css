@@ -952,3 +952,18 @@ textarea.intruder-template {
   min-height: 90px;
   border: 1px solid var(--line);
 }
+
+/* Access control */
+
+table.access-matrix td.verdict-same {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+table.access-matrix td.verdict-denied {
+  color: var(--muted);
+}
+
+table.access-matrix td:not(.url) {
+  white-space: nowrap;
+}

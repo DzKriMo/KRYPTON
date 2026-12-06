@@ -59,7 +59,10 @@ server and a first desktop app. There is no crawler or scanner yet. See
   as tokens and CSRF fields kept from responses, and a login request that
   runs again when a response shows the session ended. Repeater, Intruder
   and the crawler can all send as a role.
-- **Jobs.** Intruder and the crawler run as jobs with a rate, a concurrency and a
+- **Access control.** Send captured requests again as each role and with
+  no credentials, with the original session removed, and see in one
+  matrix which roles got what the original user got.
+- **Jobs.** Intruder, the crawler and access tests run as jobs with a rate, a concurrency and a
   request limit the engine enforces. Jobs can be paused, resumed and
   cancelled from the desktop app or the CLI, whichever started them.
 - **Inspector.** Headers, cookies, query and form parameters, JSON bodies
@@ -150,6 +153,11 @@ krypton jobs list
 krypton vars set password 'correct horse'
 krypton roles login-from alice <login-exchange-id>
 krypton send --target http://app.local:8080 --file request.txt --role alice
+
+# Send everything captured for a host again as bob and with no
+# credentials, and show the requests where someone got the same answer.
+krypton access run --host app.local --role bob
+krypton access show <job-id> --same-only
 
 # Crawl the application, two links deep, and see what it found.
 krypton crawl --seed http://app.local:8080/ --depth 2

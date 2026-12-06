@@ -69,8 +69,8 @@ Goal: a manual engagement without needing another proxy.
 - [ ] Headless browser for pages that build their links at run time
 - [x] Session handling: login macros, token refresh, multiple roles
       ([ADR 0016](docs/decisions/0016-roles-and-sessions.md))
-- [ ] Access-control testing: replay traffic as each role and diff the
-      results
+- [x] Access-control testing: replay traffic as each role and diff the
+      results ([ADR 0017](docs/decisions/0017-access-control-testing.md))
 
 ## Phase C: scanner
 

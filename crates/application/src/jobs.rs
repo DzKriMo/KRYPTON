@@ -46,6 +46,8 @@ pub(crate) struct Planned {
     pub payloads: Vec<String>,
     /// The role to send it as, if any.
     pub role: Option<String>,
+    /// Looks at this request's response instead of the job's inspector.
+    pub inspect: Option<Inspector>,
 }
 
 /// Looks at a response and returns grep matches and extracts.
@@ -372,7 +374,9 @@ async fn send_one(
         request,
         payloads,
         role,
+        inspect: own,
     } = planned;
+    let inspect = own.unwrap_or(inspect);
     match app
         .send(
             actor,

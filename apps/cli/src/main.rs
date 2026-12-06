@@ -94,6 +94,10 @@ enum Command {
     /// Follow links, forms, scripts and API documents from in-scope URLs
     /// as a job. What it finds lands in history and the site map.
     Crawl(CrawlArgs),
+    /// Send captured requests again as other roles and with no
+    /// credentials, and compare what each gets back.
+    #[command(subcommand)]
+    Access(AccessCommand),
     /// Roles to send requests as: headers, a session and a login request.
     #[command(subcommand)]
     Roles(RolesCommand),
@@ -247,6 +251,55 @@ struct CrawlArgs {
     /// Send as this role, with its headers and session.
     #[arg(long)]
     role: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum AccessCommand {
+    /// Start a test. Pick requests by id, or from history by host and URL.
+    Run(AccessArgs),
+    /// Show a finished test as one row per request and a column per role.
+    Show {
+        id: String,
+        /// Only requests where some role got the same response as the
+        /// original user.
+        #[arg(long)]
+        same_only: bool,
+    },
+}
+
+#[derive(Args)]
+struct AccessArgs {
+    /// A captured exchange to send again. Repeatable.
+    #[arg(long, value_name = "ID")]
+    exchange: Vec<String>,
+    /// Take requests from history for this host.
+    #[arg(long)]
+    host: Option<String>,
+    /// Only requests whose URL contains this text.
+    #[arg(long)]
+    url: Option<String>,
+    /// How many requests to take from history.
+    #[arg(long, default_value_t = 50)]
+    limit: u32,
+    /// A role to send each request as. Repeatable.
+    #[arg(long)]
+    role: Vec<String>,
+    /// Do not also send each request with no credentials.
+    #[arg(long)]
+    no_anonymous: bool,
+    /// Also send requests whose method may change data (POST, PUT,
+    /// DELETE and so on).
+    #[arg(long)]
+    include_unsafe: bool,
+    /// Requests per second (at most 50).
+    #[arg(long)]
+    rate: Option<f64>,
+    /// Requests in flight at once (at most 20).
+    #[arg(long)]
+    concurrency: Option<u32>,
+    /// A name for the job.
+    #[arg(long, default_value = "")]
+    name: String,
 }
 
 #[derive(Subcommand)]
@@ -731,6 +784,7 @@ fn main() -> anyhow::Result<()> {
         Command::Intruder(args) => jobs::intruder(&cli.project, args),
         Command::Crawl(args) => jobs::crawl(&cli.project, args),
         Command::Roles(cmd) => roles::run(&cli.project, cmd),
+        Command::Access(cmd) => jobs::access(&cli.project, cmd),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),
         Command::Settings(cmd) => commands::settings(&cli.project, cmd),

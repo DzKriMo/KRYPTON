@@ -2,13 +2,16 @@
 //! the app's runtime; the page polls their rows for progress, and pausing
 //! or cancelling goes through the project, so the CLI sees the same state.
 
-use krypton_application::{ResultOrder, ResultQuery};
-use krypton_domain::{CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus};
+use krypton_application::{AccessRow, ResultOrder, ResultQuery};
+use krypton_domain::{
+    AccessSpec, CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus, TrafficQuery,
+};
 use tauri::State;
 use uuid::Uuid;
 
 use crate::commands::{ACTOR, Result, text};
 use crate::state::AppState;
+use crate::views::ExchangeSummary;
 
 fn job_id(id: &str) -> Result<Uuid> {
     Uuid::parse_str(id).map_err(|_| format!("`{id}` is not a valid job id"))
@@ -60,6 +63,58 @@ pub async fn start_crawl(
         }
     });
     Ok(record)
+}
+
+/// In-scope requests from history to test, one per method and URL.
+#[tauri::command]
+pub async fn access_candidates(
+    host: Option<String>,
+    url: Option<String>,
+    limit: u32,
+    include_unsafe: bool,
+    state: State<'_, AppState>,
+) -> Result<Vec<ExchangeSummary>> {
+    let records = state
+        .app()?
+        .access_candidates(
+            &TrafficQuery {
+                host: host.filter(|h| !h.is_empty()),
+                url_contains: url.filter(|u| !u.is_empty()),
+                limit,
+                ..Default::default()
+            },
+            include_unsafe,
+        )
+        .map_err(text)?;
+    Ok(records.iter().map(ExchangeSummary::from).collect())
+}
+
+/// Starts an access-control test; it runs in the background.
+#[tauri::command]
+pub async fn start_access_test(
+    name: String,
+    spec: AccessSpec,
+    limits: JobLimits,
+    state: State<'_, AppState>,
+) -> Result<JobRecord> {
+    let app = state.app()?;
+    let options = app.client_options().map_err(text)?;
+    let job = app
+        .start_access_test(&ACTOR, &name, &spec, limits, options)
+        .map_err(text)?;
+    let record = job.record().clone();
+    let id = record.id;
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = job.run().await {
+            tracing::warn!("job {id} failed: {e}");
+        }
+    });
+    Ok(record)
+}
+
+#[tauri::command]
+pub async fn access_matrix(id: String, state: State<'_, AppState>) -> Result<Vec<AccessRow>> {
+    state.app()?.access_matrix(job_id(&id)?).map_err(text)
 }
 
 #[tauri::command]

@@ -7,6 +7,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Access-control testing (ADR 0017): captured requests are sent again
+  as each chosen role and with no credentials, after removing the
+  original session, and each response is compared with the original as
+  same, similar, denied, different or failed. Only GET, HEAD and OPTIONS
+  unless asked. Results show as a matrix (`krypton access`, desktop
+  Access control page).
+
 - Roles (ADR 0016): named users with headers, a cookie jar, values
   extracted from responses and a login request that runs again when a
   response shows the session ended, logging in once for many parallel

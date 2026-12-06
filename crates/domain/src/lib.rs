@@ -18,8 +18,8 @@ pub use audit::{Actor, AuditEvent, AuditOutcome};
 pub use exchange::{ExchangeRecord, Source, TrafficQuery};
 pub use ids::{AuditId, BlobId, ExchangeId, ProjectId};
 pub use jobs::{
-    AttackType, CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus,
-    PayloadProcessor, PayloadSet, PayloadSource, default_exclude,
+    AccessSpec, AccessVerdict, AttackType, CrawlSpec, IntruderSpec, JobLimits, JobRecord,
+    JobResult, JobStatus, PayloadProcessor, PayloadSet, PayloadSource, default_exclude,
 };
 pub use project::ProjectInfo;
 pub use repeater::{RepeaterCollection, RepeaterTab, Variable, is_variable_name};

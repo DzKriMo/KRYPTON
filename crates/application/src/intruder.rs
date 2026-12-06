@@ -291,6 +291,7 @@ impl JobWork for IntruderWork {
             request: request_bytes(&self.template.fill(&payloads), self.raw),
             payloads,
             role: self.role.clone(),
+            inspect: None,
         })
     }
 

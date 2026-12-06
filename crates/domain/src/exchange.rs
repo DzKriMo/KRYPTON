@@ -16,6 +16,8 @@ pub enum Source {
     Scanner,
     Intruder,
     Mcp,
+    /// Access-control testing (ADR 0017).
+    Access,
 }
 
 impl Source {
@@ -27,6 +29,7 @@ impl Source {
             Source::Scanner => "scanner",
             Source::Intruder => "intruder",
             Source::Mcp => "mcp",
+            Source::Access => "access",
         }
     }
 }
@@ -48,6 +51,7 @@ impl FromStr for Source {
             "scanner" => Ok(Source::Scanner),
             "intruder" => Ok(Source::Intruder),
             "mcp" => Ok(Source::Mcp),
+            "access" => Ok(Source::Access),
             other => Err(format!("unknown exchange source `{other}`")),
         }
     }

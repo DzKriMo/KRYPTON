@@ -35,6 +35,7 @@ defend against and where. It will grow with the code.
 | A bulk tool flooding a server or running away | One job engine runs every bulk send, with a rate, concurrency and request limit it clamps itself (50 per second, 20 at once, 100,000 requests); jobs stop when cancelled from any process; every request is scope-checked on its real destination |
 | A crawl changing data or leaving scope | The crawler only sends `GET` (and GraphQL introspection when asked), never submits forms that post, skips logout links by default, queues only in-scope URLs and caps URLs per path |
 | Session credentials in roles leaking | MCP clients cannot read or use roles; the audit log names roles, never cookie or token values; the desktop shows values only after an audited reveal; login passwords can stay in project variables |
+| Access tests changing data or reusing the original session | Requests are sent again only for GET, HEAD and OPTIONS unless a person includes other methods; the original credential headers are removed before each send; MCP clients cannot start access tests |
 | An AI client starting a large attack | MCP jobs need the project's MCP send policy and are held to 2 per second, 1 at a time and 500 requests |
 | Repeater reaching out-of-scope hosts | The exact destination URL is checked before connecting; refusals are audited and nothing is sent |
 | Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |

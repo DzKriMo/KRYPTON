@@ -18,6 +18,7 @@ actor recorded as `desktop`.
 | Intruder | Fill marked positions in a request from payload sets, run it as a job with limits, and sort and filter the results |
 | Crawler | Crawl from in-scope URLs to fill the site map, as a job with limits |
 | Roles | Users to send as, with headers, a session and a login request |
+| Access control | Send captured requests again as each role and with no credentials, and compare |
 | Decoder | Run text through encode and decode steps and see each result |
 | Comparer | Compare two texts as lines, bytes or JSON, with ignore rules |
 | Match and replace | Rules that change proxied requests and responses |
@@ -202,6 +203,23 @@ response has one of the role's relogin statuses (401 unless you change
 it), or matches its relogin pattern, the role logs in again and the
 request is sent once more. **Clear session** forgets cookies and values.
 Their contents are hidden until you press **Reveal**, which is audited.
+
+## Access control
+
+**Find requests** lists in-scope requests from history, one per method
+and URL, filtered by host and URL. Tick the ones to test and the roles to
+send them as; **no credentials** also sends each with no session at all.
+The original request's cookies, `Authorization` and similar headers are
+removed before each send, and the role's own are added.
+
+Only GET, HEAD and OPTIONS requests are sent unless you tick **Methods
+that change data**, since sending a POST or DELETE again as someone else
+can change things.
+
+The results show one row per request and a column per role. **same as
+original** (in red) means that role got the response the original user
+got; check whether it should have. **denied** means a 401, a 403 or a
+redirect to a login page.
 
 ## WebSockets
 

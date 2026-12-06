@@ -330,6 +330,7 @@ impl JobWork for CrawlWork {
             request: request.into_bytes(),
             payloads: vec![format!("{label} {url}")],
             role: self.role.clone(),
+            inspect: None,
         })
     }
 

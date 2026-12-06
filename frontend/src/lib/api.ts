@@ -129,6 +129,29 @@ export interface Role {
   };
 }
 
+export interface AccessSpec {
+  exchanges: string[];
+  roles: string[];
+  anonymous: boolean;
+  include_unsafe: boolean;
+}
+
+export type AccessVerdict = "same" | "similar" | "denied" | "different" | "failed";
+
+export interface AccessRow {
+  exchange: string;
+  method: string;
+  url: string;
+  original_status: number | null;
+  cells: {
+    role: string;
+    status: number | null;
+    length: number | null;
+    verdict: AccessVerdict;
+    exchange: string | null;
+  }[];
+}
+
 export interface CrawlSpec {
   seeds: string[];
   max_depth: number;
@@ -569,6 +592,11 @@ export const api = {
     invoke<JobRecord>("start_intruder", { name, spec, limits }),
   startCrawl: (name: string, spec: CrawlSpec, limits: JobLimits) =>
     invoke<JobRecord>("start_crawl", { name, spec, limits }),
+  accessCandidates: (host: string, url: string, limit: number, includeUnsafe: boolean) =>
+    invoke<ExchangeSummary[]>("access_candidates", { host, url, limit, includeUnsafe }),
+  startAccessTest: (name: string, spec: AccessSpec, limits: JobLimits) =>
+    invoke<JobRecord>("start_access_test", { name, spec, limits }),
+  accessMatrix: (id: string) => invoke<AccessRow[]>("access_matrix", { id }),
   crawlSpec: (id: string) => invoke<CrawlSpec>("crawl_spec", { id }),
   jobs: () => invoke<JobRecord[]>("jobs"),
   job: (id: string) => invoke<JobRecord>("job", { id }),
