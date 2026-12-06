@@ -7,6 +7,12 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Crawler (ADR 0015): follows HTML links, `GET` forms, paths in scripts,
+  redirects, robots.txt, sitemaps and OpenAPI documents from in-scope
+  seeds, with a depth limit, exclude patterns (logout links by default),
+  extra headers and optional GraphQL introspection. It runs as a job and
+  fills the site map (`krypton crawl`, desktop Crawler page).
+
 - Job engine for bulk sends (ADR 0014): every job has a rate, a
   concurrency and a request limit, clamped to 50 per second, 20 at once
   and 100,000 requests (2, 1 and 500 for MCP clients). Jobs are paused,

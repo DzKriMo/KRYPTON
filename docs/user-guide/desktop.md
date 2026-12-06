@@ -16,6 +16,7 @@ actor recorded as `desktop`.
 | Scope | Add and remove rules; check why a URL is in or out of scope, including redirects |
 | Repeater | Tabs of raw requests saved in the project, collections, variables, send history and side by side diff |
 | Intruder | Fill marked positions in a request from payload sets, run it as a job with limits, and sort and filter the results |
+| Crawler | Crawl from in-scope URLs to fill the site map, as a job with limits |
 | Decoder | Run text through encode and decode steps and see each result |
 | Comparer | Compare two texts as lines, bytes or JSON, with ignore rules |
 | Match and replace | Rules that change proxied requests and responses |
@@ -167,6 +168,20 @@ background: pause, resume or cancel them from the list, or from the CLI
 with `krypton jobs`. Click a column heading to sort the results and a row
 to see its request and response. **Load settings** fills the form with an
 earlier attack's settings to run it again.
+
+## Crawler
+
+Give one or more URLs to start from; each must be in scope. The crawler
+reads every response for links, `GET` forms, paths in scripts, redirects,
+robots.txt and sitemap entries and OpenAPI documents, and requests each
+new in-scope URL once, up to the depth you set. It never submits forms
+that post. Everything it requests lands in Traffic and the site map.
+
+Headers go with every request; use them for a session cookie or token.
+URLs matching an exclude pattern are skipped, and the default skips
+logout links. **Well-known files** asks each origin for robots.txt,
+sitemap.xml and common OpenAPI paths. **GraphQL introspection** sends one
+read-only query to each path ending in `/graphql`.
 
 ## WebSockets
 

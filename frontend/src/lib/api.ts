@@ -103,6 +103,15 @@ export interface IntruderSpec {
   raw: boolean;
 }
 
+export interface CrawlSpec {
+  seeds: string[];
+  max_depth: number;
+  headers: string[];
+  exclude: string[];
+  well_known: boolean;
+  graphql: boolean;
+}
+
 export interface JobLimits {
   requests_per_second: number;
   concurrency: number;
@@ -521,6 +530,9 @@ export const api = {
 
   startIntruder: (name: string, spec: IntruderSpec, limits: JobLimits) =>
     invoke<JobRecord>("start_intruder", { name, spec, limits }),
+  startCrawl: (name: string, spec: CrawlSpec, limits: JobLimits) =>
+    invoke<JobRecord>("start_crawl", { name, spec, limits }),
+  crawlSpec: (id: string) => invoke<CrawlSpec>("crawl_spec", { id }),
   jobs: () => invoke<JobRecord[]>("jobs"),
   job: (id: string) => invoke<JobRecord>("job", { id }),
   jobResults: (

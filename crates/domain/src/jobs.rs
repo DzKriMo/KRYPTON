@@ -181,6 +181,43 @@ pub struct IntruderSpec {
     pub raw: bool,
 }
 
+/// Everything needed to run a crawl.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrawlSpec {
+    /// URLs to start from. Each must be in scope.
+    pub seeds: Vec<String>,
+    /// How many links away from a seed to go.
+    #[serde(default = "default_depth")]
+    pub max_depth: u32,
+    /// Extra request headers, as `Name: value`, such as a session cookie.
+    #[serde(default)]
+    pub headers: Vec<String>,
+    /// Regular expressions; URLs matching any of them are not requested.
+    #[serde(default = "default_exclude")]
+    pub exclude: Vec<String>,
+    /// Also request robots.txt, sitemap.xml and common OpenAPI document
+    /// paths on each origin.
+    #[serde(default = "default_true")]
+    pub well_known: bool,
+    /// Send a GraphQL introspection query to endpoints whose path ends in
+    /// `/graphql`.
+    #[serde(default)]
+    pub graphql: bool,
+}
+
+fn default_depth() -> u32 {
+    5
+}
+
+/// Links that would end the session the crawl is using.
+pub fn default_exclude() -> Vec<String> {
+    vec![r"(?i)log-?out|sign-?out|log-?off".to_string()]
+}
+
+fn default_true() -> bool {
+    true
+}
+
 /// One request of a job and what came back.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct JobResult {

@@ -90,6 +90,9 @@ enum Command {
     /// Fill a request template's positions with payloads and send every
     /// request as a job. Positions are marked with pairs of §.
     Intruder(IntruderArgs),
+    /// Follow links, forms, scripts and API documents from in-scope URLs
+    /// as a job. What it finds lands in history and the site map.
+    Crawl(CrawlArgs),
     /// Background jobs: list, inspect, pause, resume and cancel.
     #[command(subcommand)]
     Jobs(JobsCommand),
@@ -176,6 +179,49 @@ struct IntruderArgs {
     /// Content-Length update.
     #[arg(long)]
     raw: bool,
+    /// Requests per second (at most 50).
+    #[arg(long)]
+    rate: Option<f64>,
+    /// Requests in flight at once (at most 20).
+    #[arg(long)]
+    concurrency: Option<u32>,
+    /// Stop after this many requests (at most 100000).
+    #[arg(long)]
+    max: Option<u64>,
+    /// A name for the job.
+    #[arg(long, default_value = "")]
+    name: String,
+    /// How many results to print at the end.
+    #[arg(long, default_value_t = 50)]
+    show: u32,
+}
+
+#[derive(Args)]
+struct CrawlArgs {
+    /// A JSON crawl spec with every setting. The flags below are ignored
+    /// when it is given; `krypton jobs spec` prints one.
+    #[arg(long)]
+    spec: Option<PathBuf>,
+    /// A URL to start from. Repeatable. Each must be in scope.
+    #[arg(long, required_unless_present = "spec")]
+    seed: Vec<String>,
+    /// How many links away from a seed to go.
+    #[arg(long, default_value_t = 5)]
+    depth: u32,
+    /// Send this header with every request, such as "Cookie: session=...".
+    /// Repeatable.
+    #[arg(long, value_name = "NAME: VALUE")]
+    header: Vec<String>,
+    /// Do not request URLs matching this regular expression. Repeatable;
+    /// replaces the default, which skips logout links.
+    #[arg(long, value_name = "REGEX")]
+    exclude: Vec<String>,
+    /// Do not request robots.txt, sitemap.xml and common OpenAPI paths.
+    #[arg(long)]
+    no_well_known: bool,
+    /// Send a GraphQL introspection query to paths ending in /graphql.
+    #[arg(long)]
+    graphql: bool,
     /// Requests per second (at most 50).
     #[arg(long)]
     rate: Option<f64>,
@@ -638,6 +684,7 @@ fn main() -> anyhow::Result<()> {
         Command::Sitemap(cmd) => commands::sitemap(&cli.project, cmd),
         Command::Send(args) => commands::send(&cli.project, args),
         Command::Intruder(args) => jobs::intruder(&cli.project, args),
+        Command::Crawl(args) => jobs::crawl(&cli.project, args),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),
         Command::Settings(cmd) => commands::settings(&cli.project, cmd),

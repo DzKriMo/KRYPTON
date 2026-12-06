@@ -20,3 +20,4 @@ changes, add a new record that supersedes the old one.
 | [0012](0012-intercepting-responses.md) | Intercepting responses | Accepted |
 | [0013](0013-releases-and-updates.md) | Releases, signatures and updates | Accepted |
 | [0014](0014-job-engine-and-intruder.md) | Job engine and Intruder | Accepted |
+| [0015](0015-crawler.md) | Crawler | Accepted |

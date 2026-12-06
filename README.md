@@ -52,7 +52,10 @@ server and a first desktop app. There is no crawler or scanner yet. See
   pitchfork and cluster bomb attacks. Payloads can get a prefix, suffix,
   replacement or any Decoder step. Results record status, length, time,
   grep matches and extracted values, and can be sorted and filtered.
-- **Jobs.** Intruder runs as a job with a rate, a concurrency and a
+- **Crawler.** Follows links, `GET` forms, paths in scripts, robots.txt,
+  sitemaps and OpenAPI documents from in-scope URLs and fills the site
+  map. It never submits forms that post and skips logout links.
+- **Jobs.** Intruder and the crawler run as jobs with a rate, a concurrency and a
   request limit the engine enforces. Jobs can be paused, resumed and
   cancelled from the desktop app or the CLI, whichever started them.
 - **Inspector.** Headers, cookies, query and form parameters, JSON bodies
@@ -138,6 +141,10 @@ krypton diff <id> <other-id>
 # template.txt holds the request with the position marked: id=§1§
 krypton intruder --target http://app.local:8080 --template template.txt   --set numbers:1:500 --match admin --rate 20
 krypton jobs list
+
+# Crawl the application, two links deep, and see what it found.
+krypton crawl --seed http://app.local:8080/ --depth 2
+krypton sitemap list --in-scope
 krypton jobs results <job-id> --sort length --desc
 
 # Peel layers off a value, and compare two JSON files by structure.

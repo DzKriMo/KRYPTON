@@ -12,7 +12,7 @@ use krypton_http_model::{crlf_head, fix_content_length};
 use krypton_proxy::client::ClientOptions;
 use regex::{Regex, RegexBuilder};
 
-use crate::jobs::{Inspector, JobPlan, MAX_LIMITS, Planned, StartedJob};
+use crate::jobs::{Inspector, JobPlan, JobWork, MAX_LIMITS, Planned, StartedJob};
 use crate::service::{AppError, Krypton};
 
 type Result<T> = std::result::Result<T, AppError>;
@@ -268,6 +268,39 @@ fn grep(spec: &IntruderSpec) -> Result<Inspector> {
     }))
 }
 
+/// The requests of one attack, made as the engine asks for them.
+struct IntruderWork {
+    target: String,
+    template: Template,
+    attack: Attack,
+    raw: bool,
+    inspect: Inspector,
+    next: u64,
+}
+
+impl JobWork for IntruderWork {
+    fn next(&mut self) -> Option<Planned> {
+        if self.next >= self.attack.total() {
+            return None;
+        }
+        let payloads = self.attack.payloads(self.next);
+        self.next += 1;
+        Some(Planned {
+            target: self.target.clone(),
+            request: request_bytes(&self.template.fill(&payloads), self.raw),
+            payloads,
+        })
+    }
+
+    fn total(&self) -> u64 {
+        self.attack.total()
+    }
+
+    fn inspector(&self) -> Inspector {
+        Arc::clone(&self.inspect)
+    }
+}
+
 impl Krypton {
     /// Checks an Intruder attack and records it as a job. Run it with
     /// [`StartedJob::run`].
@@ -281,18 +314,14 @@ impl Krypton {
     ) -> Result<StartedJob> {
         let template = Template::parse(&spec.template)?;
         let attack = Attack::new(spec.attack, &template, &spec.payload_sets)?;
-        let inspect = grep(spec)?;
-        let total = attack.total();
-        let target = spec.target.clone();
-        let raw = spec.raw;
-        let sends = (0..total).map(move |n| {
-            let payloads = attack.payloads(n);
-            Planned {
-                target: target.clone(),
-                request: request_bytes(&template.fill(&payloads), raw),
-                payloads,
-            }
-        });
+        let work = IntruderWork {
+            inspect: grep(spec)?,
+            target: spec.target.clone(),
+            raw: spec.raw,
+            template,
+            attack,
+            next: 0,
+        };
         let name = if name.trim().is_empty() {
             format!("{} on {}", attack_name(spec.attack), spec.target)
         } else {
@@ -303,10 +332,8 @@ impl Krypton {
             name,
             source: Source::Intruder,
             target: spec.target.clone(),
-            total,
             spec: serde_json::to_string(spec).map_err(|e| AppError::Invalid(e.to_string()))?,
-            sends: Box::new(sends),
-            inspect,
+            work: Box::new(work),
         };
         self.start_job(actor, plan, limits, options)
     }

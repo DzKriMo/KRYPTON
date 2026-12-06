@@ -5,6 +5,7 @@
 //! here is enforced for every client.
 
 mod capture;
+mod crawler;
 mod diff;
 mod holds;
 mod inspector;

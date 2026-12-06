@@ -79,6 +79,8 @@ fn main() {
             repeater::run_decoder,
             repeater::compare_texts,
             jobs::start_intruder,
+            jobs::start_crawl,
+            jobs::crawl_spec,
             jobs::jobs,
             jobs::job,
             jobs::job_results,

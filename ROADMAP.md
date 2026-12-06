@@ -64,8 +64,9 @@ Goal: a manual engagement without needing another proxy.
       ([ADR 0014](docs/decisions/0014-job-engine-and-intruder.md))
 - [x] Intruder: sniper, battering ram, pitchfork, cluster bomb; payload
       processors; grep and extract rules
-- [ ] Crawler with a headless browser and API discovery (OpenAPI,
-      GraphQL, JavaScript)
+- [x] Crawler with API discovery (OpenAPI, GraphQL, JavaScript)
+      ([ADR 0015](docs/decisions/0015-crawler.md))
+- [ ] Headless browser for pages that build their links at run time
 - [ ] Session handling: login macros, token refresh, multiple roles
 - [ ] Access-control testing: replay traffic as each role and diff the
       results

@@ -33,6 +33,7 @@ defend against and where. It will grow with the code.
 | Sending into a WebSocket connection the user did not mean to touch | Only connections whose handshake is in scope accept messages; each send is audited; MCP clients cannot send into connections at all |
 | Memory exhaustion from huge WebSocket messages | Frames are relayed as they arrive; only the first 1 MiB of each message is recorded |
 | A bulk tool flooding a server or running away | One job engine runs every bulk send, with a rate, concurrency and request limit it clamps itself (50 per second, 20 at once, 100,000 requests); jobs stop when cancelled from any process; every request is scope-checked on its real destination |
+| A crawl changing data or leaving scope | The crawler only sends `GET` (and GraphQL introspection when asked), never submits forms that post, skips logout links by default, queues only in-scope URLs and caps URLs per path |
 | An AI client starting a large attack | MCP jobs need the project's MCP send policy and are held to 2 per second, 1 at a time and 500 requests |
 | Repeater reaching out-of-scope hosts | The exact destination URL is checked before connecting; refusals are audited and nothing is sent |
 | Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |

@@ -162,7 +162,7 @@ from the request (ADR 0011).
 
 ## Things that are deliberately missing
 
-- A crawler and a scanner. Like Intruder, they will run as jobs in the
+- A scanner. Like Intruder and the crawler, it will run as a job in the
   application layer's job engine (ADR 0014), so every request goes
   through the same scope check, pacing and limits as the Repeater.
 - HTTP/2 outside intercepted tunnels (plain-text `h2c`).

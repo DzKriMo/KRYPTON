@@ -3,7 +3,7 @@
 //! or cancelling goes through the project, so the CLI sees the same state.
 
 use krypton_application::{ResultOrder, ResultQuery};
-use krypton_domain::{IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus};
+use krypton_domain::{CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus};
 use tauri::State;
 use uuid::Uuid;
 
@@ -37,6 +37,34 @@ pub async fn start_intruder(
         }
     });
     Ok(record)
+}
+
+/// Starts a crawl and returns its job at once; it runs in the background.
+#[tauri::command]
+pub async fn start_crawl(
+    name: String,
+    spec: CrawlSpec,
+    limits: JobLimits,
+    state: State<'_, AppState>,
+) -> Result<JobRecord> {
+    let app = state.app()?;
+    let options = app.client_options().map_err(text)?;
+    let job = app
+        .start_crawl(&ACTOR, &name, &spec, limits, options)
+        .map_err(text)?;
+    let record = job.record().clone();
+    let id = record.id;
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = job.run().await {
+            tracing::warn!("job {id} failed: {e}");
+        }
+    });
+    Ok(record)
+}
+
+#[tauri::command]
+pub async fn crawl_spec(id: String, state: State<'_, AppState>) -> Result<CrawlSpec> {
+    state.app()?.crawl_spec(job_id(&id)?).map_err(text)
 }
 
 #[tauri::command]

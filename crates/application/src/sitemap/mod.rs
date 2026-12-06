@@ -14,7 +14,7 @@ use tracing::warn;
 
 use crate::service::{AppError, Krypton};
 
-pub(crate) use extract::ExchangeView;
+pub(crate) use extract::{ExchangeView, dechunk, header_values, split_message};
 
 /// Version of the rules in `extract`. Raising it rebuilds every project's
 /// index the next time it is opened.

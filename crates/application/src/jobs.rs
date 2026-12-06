@@ -49,6 +49,21 @@ pub(crate) struct Planned {
 /// Looks at a response and returns grep matches and extracts.
 pub(crate) type Inspector = Arc<dyn Fn(&[u8]) -> (Vec<bool>, Vec<Option<String>>) + Send + Sync>;
 
+/// What a job sends. The engine asks for requests one at a time and
+/// reports each response back, so work such as a crawl can grow as it
+/// goes.
+pub(crate) trait JobWork: Send {
+    /// The next request, or `None` if there is nothing to send until a
+    /// request in flight finishes.
+    fn next(&mut self) -> Option<Planned>;
+    /// Requests known so far, sent or not.
+    fn total(&self) -> u64;
+    /// Looks at each response on the task that sent it.
+    fn inspector(&self) -> Inspector;
+    /// Called with each response that came back, in order of arrival.
+    fn finished(&mut self, _url: &str, _response: &[u8]) {}
+}
+
 /// Everything the engine needs to start a job.
 pub(crate) struct JobPlan {
     pub kind: &'static str,
@@ -56,12 +71,9 @@ pub(crate) struct JobPlan {
     pub source: Source,
     /// Shown in the audit log.
     pub target: String,
-    /// How many requests `sends` yields.
-    pub total: u64,
     /// The spec as JSON, kept so a job can be read back or run again.
     pub spec: String,
-    pub sends: Box<dyn Iterator<Item = Planned> + Send>,
-    pub inspect: Inspector,
+    pub work: Box<dyn JobWork>,
 }
 
 /// A job that has been recorded and audited and is ready to run.
@@ -170,7 +182,8 @@ impl Krypton {
             return Err(AppError::NotPermitted(reason.into()));
         }
         let limits = clamp_limits(limits, actor)?;
-        if plan.total == 0 {
+        let known = plan.work.total();
+        if known == 0 {
             return Err(AppError::Invalid("the job has no requests to send".into()));
         }
         let record = JobRecord {
@@ -178,7 +191,7 @@ impl Krypton {
             kind: plan.kind.to_string(),
             name: plan.name.clone(),
             status: JobStatus::Running,
-            total: plan.total.min(limits.max_requests),
+            total: known.min(limits.max_requests),
             done: 0,
             errors: 0,
             limits,
@@ -188,8 +201,8 @@ impl Krypton {
             error: None,
         };
         self.store().insert_job(&record, &plan.spec)?;
-        let capped = if plan.total > record.total {
-            format!(" (capped from {})", plan.total)
+        let capped = if known > record.total {
+            format!(" (capped from {known})")
         } else {
             String::new()
         };
@@ -281,23 +294,26 @@ async fn drive(
         source: plan.source,
     };
     let store = app.store();
-    let mut sends = plan
-        .sends
-        .take(usize::try_from(record.total).unwrap_or(usize::MAX));
+    let max = limits.max_requests;
+    let mut work = plan.work;
+    let inspect = work.inspector();
+    let mut pending: Option<Planned> = None;
     let mut in_flight = JoinSet::new();
     let mut next_at = Instant::now();
     let (mut seq, mut done, mut errors) = (0u64, 0u64, 0u64);
-    let mut exhausted = false;
     let mut cancelled = false;
 
     loop {
         let control = store.job_control(id)?;
         cancelled |= control == Some(JobStatus::Cancelled);
         let paused = control == Some(JobStatus::Paused);
-        let can_send = !cancelled && !paused && !exhausted && in_flight.len() < concurrency;
+        if pending.is_none() && !cancelled && seq < max {
+            pending = work.next();
+        }
+        let can_send = !cancelled && !paused && pending.is_some() && in_flight.len() < concurrency;
         if !can_send && in_flight.is_empty() {
             if paused && !cancelled {
-                store.job_progress(id, record.total, done, errors)?;
+                store.job_progress(id, work.total().min(max), done, errors)?;
                 sleep(PAUSE_POLL).await;
                 continue;
             }
@@ -305,15 +321,12 @@ async fn drive(
         }
         tokio::select! {
             () = sleep_until(next_at), if can_send => {
-                let Some(planned) = sends.next() else {
-                    exhausted = true;
-                    continue;
-                };
+                let Some(planned) = pending.take() else { continue };
                 next_at = Instant::now() + interval;
                 let app = app.clone();
                 let actor = actor.clone();
                 let options = options.clone();
-                let inspect = Arc::clone(&plan.inspect);
+                let inspect = Arc::clone(&inspect);
                 let n = seq;
                 seq += 1;
                 in_flight.spawn(async move {
@@ -321,13 +334,17 @@ async fn drive(
                 });
             }
             Some(joined) = in_flight.join_next(), if !in_flight.is_empty() => {
-                let result = joined.map_err(|e| AppError::Invalid(format!("a send failed: {e}")))?;
+                let (result, response) =
+                    joined.map_err(|e| AppError::Invalid(format!("a send failed: {e}")))?;
                 done += 1;
                 if result.error.is_some() {
                     errors += 1;
                 }
+                if let Some((url, bytes)) = response {
+                    work.finished(&url, &bytes);
+                }
                 store.insert_job_result(id, &result)?;
-                store.job_progress(id, record.total, done, errors)?;
+                store.job_progress(id, work.total().min(max), done, errors)?;
             }
         }
     }
@@ -347,7 +364,7 @@ async fn send_one(
     planned: Planned,
     options: &ClientOptions,
     inspect: Inspector,
-) -> JobResult {
+) -> (JobResult, Option<(String, Vec<u8>)>) {
     let Planned {
         target,
         request,
@@ -363,8 +380,9 @@ async fn send_one(
         .await
     {
         Ok((record, response)) => {
-            let (matches, extracts) = inspect(response.as_deref().unwrap_or_default());
-            JobResult {
+            let response = response.unwrap_or_default();
+            let (matches, extracts) = inspect(&response);
+            let result = JobResult {
                 seq,
                 exchange: Some(record.id),
                 payloads,
@@ -374,18 +392,22 @@ async fn send_one(
                 error: record.error,
                 matches,
                 extracts,
-            }
+            };
+            (result, Some((record.url, response)))
         }
-        Err(e) => JobResult {
-            seq,
-            exchange: None,
-            payloads,
-            status: None,
-            length: None,
-            duration_ms: None,
-            error: Some(e.to_string()),
-            matches: Vec::new(),
-            extracts: Vec::new(),
-        },
+        Err(e) => (
+            JobResult {
+                seq,
+                exchange: None,
+                payloads,
+                status: None,
+                length: None,
+                duration_ms: None,
+                error: Some(e.to_string()),
+                matches: Vec::new(),
+                extracts: Vec::new(),
+            },
+            None,
+        ),
     }
 }

@@ -4,16 +4,16 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use krypton_application::{Krypton, ResultOrder, ResultQuery};
+use krypton_application::{Krypton, ResultOrder, ResultQuery, StartedJob};
 use krypton_domain::{
-    Actor, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus, PayloadProcessor, PayloadSet,
-    PayloadSource,
+    Actor, CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus, PayloadProcessor,
+    PayloadSet, PayloadSource, default_exclude,
 };
 use uuid::Uuid;
 
 use crate::commands::open;
 use crate::output::timestamp;
-use crate::{IntruderArgs, JobsCommand, SortArg};
+use crate::{CrawlArgs, IntruderArgs, JobsCommand, SortArg};
 
 /// Reads `list:PATH` (one payload per line) or
 /// `numbers:FROM:TO[:STEP[:WIDTH]]`.
@@ -152,30 +152,52 @@ fn print_results(results: &[JobResult]) {
 pub fn intruder(project: &Path, args: IntruderArgs) -> Result<()> {
     let app = open(project)?;
     let spec = spec_from_args(&args)?;
-    let defaults = JobLimits::default();
-    let limits = JobLimits {
-        requests_per_second: args.rate.unwrap_or(defaults.requests_per_second),
-        concurrency: args.concurrency.unwrap_or(defaults.concurrency),
-        max_requests: args.max.unwrap_or(defaults.max_requests),
-    };
+    let limits = limits_from(args.rate, args.concurrency, args.max);
     let options = app.client_options()?;
     let job = app.start_intruder(&Actor::Cli, &args.name, &spec, limits, options)?;
     let id = job.id();
-    let limits = job.record().limits;
-    eprintln!(
-        "Job {id}: {} requests at up to {} per second, {} at once. Ctrl+C cancels.",
-        job.record().total,
-        limits.requests_per_second,
-        limits.concurrency
-    );
+    let finished = run_in_foreground(&app, job)?;
+    let results = app.job_results(
+        id,
+        &ResultQuery {
+            limit: args.show,
+            ..Default::default()
+        },
+    )?;
+    print_results(&results);
+    if finished.done > u64::from(args.show) {
+        eprintln!(
+            "Showing the first {}; see `krypton jobs results {id}`.",
+            args.show
+        );
+    }
+    Ok(())
+}
 
+/// Runs a job until it ends, printing progress. Ctrl+C cancels it.
+fn run_in_foreground(app: &Krypton, job: StartedJob) -> Result<JobRecord> {
+    let id = job.id();
+    let limits = job.record().limits;
+    let size = if job.record().kind == "crawl" {
+        format!("{} URLs to start with", job.record().total)
+    } else {
+        format!("{} requests", job.record().total)
+    };
+    eprintln!(
+        "Job {id}: {size}, at up to {} per second, {} at once. Ctrl+C cancels.",
+        limits.requests_per_second, limits.concurrency
+    );
     let runtime = tokio::runtime::Runtime::new()?;
     let finished = runtime.block_on(async {
         let mut run = tokio::spawn(job.run());
         let mut tick = tokio::time::interval(Duration::from_secs(2));
         loop {
             tokio::select! {
-                joined = &mut run => break joined.map_err(|e| anyhow!("the job stopped: {e}"))?.map_err(anyhow::Error::from),
+                joined = &mut run => {
+                    break joined
+                        .map_err(|e| anyhow!("the job stopped: {e}"))?
+                        .map_err(anyhow::Error::from);
+                }
                 _ = tokio::signal::ctrl_c() => {
                     eprintln!("Cancelling...");
                     app.control_job(&Actor::Cli, id, JobStatus::Cancelled).ok();
@@ -192,6 +214,45 @@ pub fn intruder(project: &Path, args: IntruderArgs) -> Result<()> {
         "Job {id} {}: {} sent, {} failed.",
         finished.status, finished.done, finished.errors
     );
+    Ok(finished)
+}
+
+fn limits_from(rate: Option<f64>, concurrency: Option<u32>, max: Option<u64>) -> JobLimits {
+    let defaults = JobLimits::default();
+    JobLimits {
+        requests_per_second: rate.unwrap_or(defaults.requests_per_second),
+        concurrency: concurrency.unwrap_or(defaults.concurrency),
+        max_requests: max.unwrap_or(defaults.max_requests),
+    }
+}
+
+pub fn crawl(project: &Path, args: CrawlArgs) -> Result<()> {
+    let app = open(project)?;
+    let spec = match &args.spec {
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .with_context(|| format!("could not read {}", path.display()))?;
+            serde_json::from_str(&text)
+                .with_context(|| format!("{} is not a valid crawl spec", path.display()))?
+        }
+        None => CrawlSpec {
+            seeds: args.seed.clone(),
+            max_depth: args.depth,
+            headers: args.header.clone(),
+            exclude: if args.exclude.is_empty() {
+                default_exclude()
+            } else {
+                args.exclude.clone()
+            },
+            well_known: !args.no_well_known,
+            graphql: args.graphql,
+        },
+    };
+    let limits = limits_from(args.rate, args.concurrency, args.max);
+    let options = app.client_options()?;
+    let job = app.start_crawl(&Actor::Cli, &args.name, &spec, limits, options)?;
+    let id = job.id();
+    let finished = run_in_foreground(&app, job)?;
     let results = app.job_results(
         id,
         &ResultQuery {
@@ -202,7 +263,7 @@ pub fn intruder(project: &Path, args: IntruderArgs) -> Result<()> {
     print_results(&results);
     if finished.done > u64::from(args.show) {
         eprintln!(
-            "Showing the first {}; see `krypton jobs results {id}`.",
+            "Showing the first {}; see `krypton jobs results {id}` or `krypton sitemap list`.",
             args.show
         );
     }
@@ -275,8 +336,13 @@ pub fn jobs(project: &Path, cmd: JobsCommand) -> Result<()> {
             print_results(&results);
         }
         JobsCommand::Spec { id } => {
-            let spec = app.intruder_spec(parse_job(&id)?)?;
-            println!("{}", serde_json::to_string_pretty(&spec)?);
+            let id = parse_job(&id)?;
+            let text = if app.job(id)?.kind == "crawl" {
+                serde_json::to_string_pretty(&app.crawl_spec(id)?)?
+            } else {
+                serde_json::to_string_pretty(&app.intruder_spec(id)?)?
+            };
+            println!("{text}");
         }
         JobsCommand::Pause { id } => control(&app, &id, JobStatus::Paused)?,
         JobsCommand::Resume { id } => control(&app, &id, JobStatus::Running)?,

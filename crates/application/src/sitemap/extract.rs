@@ -160,7 +160,7 @@ impl Names {
 
 /// Splits a stored message into its header lines (without the start line)
 /// and body. A message without a complete head is all head.
-fn split_message(message: &[u8]) -> (&[u8], &[u8]) {
+pub(crate) fn split_message(message: &[u8]) -> (&[u8], &[u8]) {
     let head_end = find_head_end(message).unwrap_or(message.len());
     let (head, body) = message.split_at(head_end);
     let headers = head
@@ -171,7 +171,10 @@ fn split_message(message: &[u8]) -> (&[u8], &[u8]) {
 }
 
 /// Values of every header called `name`, trimmed.
-fn header_values<'a>(headers: &'a [u8], name: &'a str) -> impl Iterator<Item = String> + 'a {
+pub(crate) fn header_values<'a>(
+    headers: &'a [u8],
+    name: &'a str,
+) -> impl Iterator<Item = String> + 'a {
     headers.split(|&b| b == b'\n').filter_map(move |line| {
         let line = String::from_utf8_lossy(line);
         let (n, v) = line.split_once(':')?;
@@ -252,7 +255,7 @@ fn multipart_names(body: &[u8], names: &mut Names) {
 
 /// Joins the data of a chunked body, stopping quietly where the body is
 /// cut short or malformed.
-fn dechunk(mut body: &[u8]) -> Vec<u8> {
+pub(crate) fn dechunk(mut body: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     loop {
         let Some(line_end) = body.iter().position(|&b| b == b'\n') else {
