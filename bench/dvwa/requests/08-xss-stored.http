@@ -1,0 +1,6 @@
+POST /vulnerabilities/xss_s/ HTTP/1.1
+Host: 127.0.0.1:13001
+Content-Type: application/x-www-form-urlencoded
+Content-Length: 51
+
+txtName=ann&mtxMessage=hello&btnSign=Sign+Guestbook

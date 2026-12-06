@@ -38,7 +38,12 @@ pub(crate) struct CallbackTarget {
 impl CallbackTarget {
     pub(crate) fn new(config: &CallbackConfig) -> Self {
         Self {
-            server: config.server.trim_end_matches('/').to_string(),
+            server: config
+                .probe_url
+                .as_deref()
+                .unwrap_or(&config.server)
+                .trim_end_matches('/')
+                .to_string(),
             domain: config.domain.clone(),
         }
     }
@@ -57,18 +62,27 @@ impl CallbackTarget {
     }
 }
 
-fn check_config(config: &CallbackConfig) -> Result<()> {
-    let url = Url::parse(config.server.trim())
-        .map_err(|e| AppError::Invalid(format!("callback server `{}`: {e}", config.server)))?;
+/// Checks that `address` is `scheme://host[:port]`.
+fn check_address(what: &str, address: &str) -> Result<()> {
+    let url = Url::parse(address.trim())
+        .map_err(|e| AppError::Invalid(format!("{what} `{address}`: {e}")))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Err(AppError::Invalid(
-            "the callback server must be an http or https address".into(),
-        ));
+        return Err(AppError::Invalid(format!(
+            "the {what} must be an http or https address"
+        )));
     }
     if url.path() != "/" || url.query().is_some() {
-        return Err(AppError::Invalid(
-            "give the callback server as scheme://host[:port], with no path".into(),
-        ));
+        return Err(AppError::Invalid(format!(
+            "give the {what} as scheme://host[:port], with no path"
+        )));
+    }
+    Ok(())
+}
+
+fn check_config(config: &CallbackConfig) -> Result<()> {
+    check_address("callback server", &config.server)?;
+    if let Some(probe) = &config.probe_url {
+        check_address("probe address", probe)?;
     }
     if config.token.trim().len() < 16 {
         return Err(AppError::Invalid(
@@ -114,6 +128,10 @@ impl Krypton {
         let config = config.map(|mut c| {
             c.server = c.server.trim().trim_end_matches('/').to_string();
             c.token = c.token.trim().to_string();
+            c.probe_url = c
+                .probe_url
+                .map(|p| p.trim().trim_end_matches('/').to_string())
+                .filter(|p| !p.is_empty());
             c.domain = c
                 .domain
                 .map(|d| d.trim().trim_end_matches('.').to_ascii_lowercase())
@@ -270,6 +288,7 @@ mod tests {
             server: server.into(),
             token: "0123456789abcdef".into(),
             domain: domain.map(str::to_string),
+            probe_url: None,
             wait_seconds: 10,
         }
     }
@@ -300,5 +319,11 @@ mod tests {
         let without = CallbackTarget::new(&config("http://10.0.0.5:8080", None));
         assert_eq!(without.url("kr1"), "http://10.0.0.5:8080/kr1");
         assert!(without.name("kr1").is_none());
+        let mut behind = config("http://127.0.0.1:8080", None);
+        behind.probe_url = Some("http://host.docker.internal:8080".into());
+        assert_eq!(
+            CallbackTarget::new(&behind).url("kr1"),
+            "http://host.docker.internal:8080/kr1"
+        );
     }
 }

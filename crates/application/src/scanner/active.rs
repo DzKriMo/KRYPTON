@@ -124,6 +124,15 @@ enum Step {
         marker: String,
     },
     SqlQuote,
+    /// `'` broke the request without a database message; `''` should
+    /// not, and `'''` should again.
+    QuoteEven {
+        first: ExchangeId,
+    },
+    QuoteOdd {
+        first: ExchangeId,
+        even: Option<ExchangeId>,
+    },
     SqlEscaped {
         error: String,
         first: ExchangeId,
@@ -325,6 +334,10 @@ fn status_of(response: &[u8]) -> Option<u16> {
         .ok()
 }
 
+fn server_error(status: Option<u16>) -> bool {
+    status.is_some_and(|s| s >= 500)
+}
+
 /// Same status and a body within 2% of the length.
 fn alike(status_a: Option<u16>, len_a: usize, status_b: Option<u16>, len_b: usize) -> bool {
     let (a, b) = (len_a.max(1), len_b.max(1));
@@ -438,10 +451,23 @@ impl ScanWork {
                 self.push(probe("sql-injection-error", Step::SqlQuote));
             }
             if checks.contains("sql-injection-boolean") {
-                let numeric = point.value.parse::<i64>().is_ok();
+                // A number may still be quoted in the query, so it gets
+                // both forms.
+                if point.value.parse::<i64>().is_ok() {
+                    self.push(probe(
+                        "sql-injection-boolean",
+                        Step::BoolTrue {
+                            round: 0,
+                            numeric: true,
+                        },
+                    ));
+                }
                 self.push(probe(
                     "sql-injection-boolean",
-                    Step::BoolTrue { round: 0, numeric },
+                    Step::BoolTrue {
+                        round: 0,
+                        numeric: false,
+                    },
                 ));
             }
             if checks.contains("path-traversal")
@@ -475,6 +501,7 @@ impl ScanWork {
             if self.callbacks.is_some()
                 && checks.contains("ssrf")
                 && (URL_PARAM.is_match(&point.name)
+                    || FILE_PARAM.is_match(&point.name)
                     || point.value.contains("://")
                     || point.value.starts_with("www."))
             {
@@ -512,7 +539,8 @@ impl ScanWork {
         match &probe.step {
             Step::Xss { marker } => format!("{original}{marker}<x\"'>"),
             Step::SqlQuote => format!("{original}'"),
-            Step::SqlEscaped { .. } => format!("{original}''"),
+            Step::SqlEscaped { .. } | Step::QuoteEven { .. } => format!("{original}''"),
+            Step::QuoteOdd { .. } => format!("{original}'''"),
             Step::BoolTrue { numeric: true, .. } => format!("{original} AND 1=1"),
             Step::BoolFalse { numeric: true, .. } => format!("{original} AND 1=2"),
             Step::BoolTrue { .. } => format!("{original}' AND '1'='1"),
@@ -776,6 +804,50 @@ impl JobWork for ScanWork {
                         Step::SqlEscaped {
                             error,
                             first: exchange.unwrap_or(base.exchange),
+                        },
+                    );
+                } else if server_error(status) && !server_error(base.baseline_status) {
+                    self.follow(
+                        &probe,
+                        Step::QuoteEven {
+                            first: exchange.unwrap_or(base.exchange),
+                        },
+                    );
+                }
+            }
+            Step::QuoteEven { first } => {
+                if !server_error(status) {
+                    self.follow(
+                        &probe,
+                        Step::QuoteOdd {
+                            first,
+                            even: exchange,
+                        },
+                    );
+                }
+            }
+            Step::QuoteOdd { first, even } => {
+                if server_error(status) {
+                    self.report(
+                        &probe,
+                        exchange,
+                        Found {
+                            title: "Possible SQL injection".into(),
+                            severity: Severity::High,
+                            confidence: Confidence::Tentative,
+                            description: "One and three quotes in this parameter make the server \
+                            fail, and two quotes do not, so a quote breaks something the value \
+                            is placed in, most likely an SQL query. No database message was \
+                            shown, so check it by hand."
+                                .into(),
+                            remediation: "Use parameterised queries for every value that reaches \
+                            the database.",
+                            look_for: "`'` and `'''` give a server error; `''` does not.".into(),
+                            evidence: vec![
+                                (Some(first), "response", "server error after `'`".into()),
+                                (even, "response", "no server error after `''`".into()),
+                                (exchange, "request", value),
+                            ],
                         },
                     );
                 }

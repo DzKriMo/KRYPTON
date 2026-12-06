@@ -182,6 +182,11 @@ pub struct CallbackConfig {
     /// DNS lookups are not heard.
     #[serde(default)]
     pub domain: Option<String>,
+    /// The address probes send the application to, when it reaches the
+    /// server by another name than KRYPTON does (a container reaching
+    /// the host, a server behind NAT). Defaults to `server`.
+    #[serde(default)]
+    pub probe_url: Option<String>,
     /// How long a scan waits after its last probe before it polls.
     #[serde(default = "default_wait")]
     pub wait_seconds: u64,

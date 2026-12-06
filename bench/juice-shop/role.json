@@ -1,0 +1,9 @@
+{
+  "name": "user",
+  "headers": ["Authorization: Bearer {{token}}", "Cookie: token={{token}}"],
+  "login": {
+    "target": "http://127.0.0.1:13000",
+    "request": "POST /rest/user/login HTTP/1.1\nHost: 127.0.0.1:13000\nContent-Type: application/json\nContent-Length: 53\n\n{\"email\":\"bench@juice.test\",\"password\":\"Bench-12345\"}"
+  },
+  "extract": [{ "name": "token", "from": { "kind": "body", "pattern": "\"token\":\"([^\"]+)\"" } }]
+}

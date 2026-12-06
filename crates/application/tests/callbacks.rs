@@ -131,6 +131,7 @@ async fn blind_flaws_are_confirmed_by_callbacks() {
             server: format!("http://127.0.0.1:{oast}"),
             token: TOKEN.into(),
             domain: None,
+            probe_url: None,
             wait_seconds: 1,
         }),
     )

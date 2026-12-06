@@ -27,6 +27,7 @@ pub fn run(project: &Path, cmd: OastCommand) -> Result<()> {
             server,
             token,
             domain,
+            probe_url,
             wait,
         } => {
             app.set_callback_config(
@@ -35,6 +36,7 @@ pub fn run(project: &Path, cmd: OastCommand) -> Result<()> {
                     server,
                     token,
                     domain,
+                    probe_url,
                     wait_seconds: wait,
                 }),
             )?;
@@ -49,6 +51,9 @@ pub fn run(project: &Path, cmd: OastCommand) -> Result<()> {
                         .as_deref()
                         .unwrap_or("(none; DNS lookups are not heard)")
                 );
+                if let Some(probe) = &c.probe_url {
+                    println!("probes  {probe}");
+                }
                 println!("token   {}...", c.token.chars().take(4).collect::<String>());
                 println!("wait    {} s after a scan's last probe", c.wait_seconds);
             }

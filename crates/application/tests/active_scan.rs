@@ -69,6 +69,22 @@ fn answer(path: &str, value: &str) -> (&'static str, String, &'static str, Strin
             }
         }
         "/safe/item" => ("200 OK", String::new(), text, ITEM.into()),
+        // Breaks on an odd number of quotes, with no message.
+        "/coupon" if value.matches('\'').count() % 2 == 1 => (
+            "500 Internal Server Error",
+            String::new(),
+            html,
+            "<h1>Server Error (500)</h1>".into(),
+        ),
+        "/coupon" => ("200 OK", String::new(), text, "Coupon applied".into()),
+        // Refuses any quote at all, which is not injection.
+        "/safe/coupon" if value.contains('\'') => (
+            "500 Internal Server Error",
+            String::new(),
+            html,
+            "<h1>Server Error (500)</h1>".into(),
+        ),
+        "/safe/coupon" => ("200 OK", String::new(), text, "Coupon applied".into()),
         "/file" => {
             if value.contains("../") && value.contains("etc/passwd") {
                 (
@@ -155,6 +171,7 @@ async fn serve() -> u16 {
 const PATHS: &[(&str, &str)] = &[
     ("/search", "q=shoes"),
     ("/item", "id=1"),
+    ("/coupon", "code=TRAC075"),
     ("/file", "name=report.txt"),
     ("/go", "next=/home"),
     ("/hello", "name=ann"),
@@ -231,6 +248,7 @@ async fn each_check_finds_its_bug_and_stays_quiet_on_the_safe_twin() {
         at("GET /item"),
         ["sql-injection-boolean", "sql-injection-error"]
     );
+    assert_eq!(at("GET /coupon"), ["sql-injection-error"]);
     assert_eq!(at("GET /file"), ["path-traversal"]);
     assert_eq!(at("GET /go"), ["open-redirect"]);
     assert_eq!(at("GET /hello"), ["template-injection"]);
@@ -241,6 +259,12 @@ async fn each_check_finds_its_bug_and_stays_quiet_on_the_safe_twin() {
         .map(|f| format!("{} {}", f.check, f.location))
         .collect();
     assert!(quiet.is_empty(), "false positives: {quiet:?}");
+
+    let coupon = found
+        .iter()
+        .find(|f| f.location == "GET /coupon")
+        .expect("coupon");
+    assert_eq!(coupon.confidence, Confidence::Tentative);
 
     let injection = found
         .iter()

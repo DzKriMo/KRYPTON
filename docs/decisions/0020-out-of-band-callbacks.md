@@ -39,13 +39,15 @@ host they control.
 5. **A project points at one server** (`krypton oast set`, or the desktop
    Findings page): its address, token, optional domain, and how long a
    scan waits for callbacks after its last probe (10 seconds by default,
-   at most 300). The token is stored in the project and never shown in
+   at most 300). If the target reaches the server by another name than
+   KRYPTON does (a container reaching its host, a server behind NAT), a
+   separate probe address can be given. The token is stored in the project and never shown in
    full again. MCP clients cannot read, change or poll it.
 6. **Two blind checks use it**, only when a server is set:
 
    | Check | Probe | Reported when | Confidence |
    | ----- | ----- | ------------- | ---------- |
-   | `ssrf` | The parameter set to the callback URL, for parameters whose name or value looks like a URL or host. | The server hears the probe's id. | certain for an HTTP request, firm for a DNS lookup alone |
+   | `ssrf` | The parameter set to the callback URL, for parameters whose name or value looks like a URL, a host or a file (a remote file inclusion fetches too). | The server hears the probe's id. | certain for an HTTP request, firm for a DNS lookup alone |
    | `command-injection-blind` | `nslookup` and `curl` of the callback address, after `;`, `\|`, `&&`, a newline, or inside `$( )` and backticks. | The server hears the probe's id. | certain for an HTTP request, firm for a DNS lookup alone |
 
    A lookup alone is firm rather than certain because something other

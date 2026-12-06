@@ -28,6 +28,7 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
   const [server, setServer] = useState("");
   const [token, setToken] = useState("");
   const [domain, setDomain] = useState("");
+  const [probeUrl, setProbeUrl] = useState("");
   const [wait, setWait] = useState(10);
 
   const loadCallbacks = useCallback(() => {
@@ -36,6 +37,7 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
         setCallbacks(c);
         setServer(c?.server ?? "");
         setDomain(c?.domain ?? "");
+        setProbeUrl(c?.probe_url ?? "");
         setWait(c?.wait_seconds ?? 10);
       },
       (e) => setError(errorText(e)),
@@ -45,7 +47,7 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
 
   const saveCallbacks = async () => {
     try {
-      await api.setCallbackSettings(server.trim(), token, domain.trim() || null, wait);
+      await api.setCallbackSettings(server.trim(), token, domain.trim() || null, probeUrl.trim() || null, wait);
       setToken("");
       setEditing(false);
       setError(null);
@@ -200,6 +202,13 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
                 onChange={(e) => setToken(e.target.value)}
               />
               <input className="narrow" placeholder="DNS domain (optional)" value={domain} onChange={(e) => setDomain(e.target.value)} />
+              <input
+                className="narrow"
+                placeholder="Address the target uses (optional)"
+                title="If the target reaches the callback server by another name than this machine does"
+                value={probeUrl}
+                onChange={(e) => setProbeUrl(e.target.value)}
+              />
               <label className="small" title="Seconds a scan waits for callbacks after its last probe">
                 Wait
                 <input className="narrower" type="number" min={0} max={300} value={wait} onChange={(e) => setWait(Number(e.target.value))} />

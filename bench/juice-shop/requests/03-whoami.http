@@ -1,0 +1,4 @@
+GET /rest/user/whoami HTTP/1.1
+Host: 127.0.0.1:13000
+Accept: application/json
+

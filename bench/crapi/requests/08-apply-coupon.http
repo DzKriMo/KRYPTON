@@ -1,0 +1,6 @@
+POST /workshop/api/shop/apply_coupon HTTP/1.1
+Host: 127.0.0.1:8888
+Content-Type: application/json
+Content-Length: 37
+
+{"coupon_code":"TRAC075","amount":75}

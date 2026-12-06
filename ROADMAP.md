@@ -81,7 +81,8 @@ Goal: a manual engagement without needing another proxy.
 - [x] Self-hostable out-of-band callback service
       ([ADR 0020](docs/decisions/0020-out-of-band-callbacks.md))
 - [x] Findings with reproduction steps, evidence and confidence
-- [ ] Public benchmark against deliberately vulnerable apps, with method
+- [x] Public benchmark against deliberately vulnerable apps, with method
+      ([bench/](bench/README.md))
 
 ## Phase D: what sets KRYPTON apart
 

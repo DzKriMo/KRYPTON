@@ -1,0 +1,3 @@
+GET /vulnerabilities/brute/?username=admin&password=password&Login=Login HTTP/1.1
+Host: 127.0.0.1:13001
+

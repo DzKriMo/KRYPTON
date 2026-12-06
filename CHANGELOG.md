@@ -7,6 +7,10 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- A scanner benchmark against Juice Shop, DVWA and crAPI, with its
+  method, scripts and results (`bench/`). KRYPTON found 13 of the 16
+  known flaws in its check classes, with no false positives.
+
 - Out-of-band callbacks (ADR 0020): `krypton oast serve` runs a
   self-hosted callback server that records HTTP requests and DNS lookups
   carrying a probe's id, read back with a token. With a server set
@@ -63,6 +67,15 @@ All notable changes are recorded here. The format follows
   suffix, replace and Decoder step processors, grep match and extract,
   and per-request results that sort and filter (`krypton intruder`,
   `krypton jobs`, desktop Intruder page, "Send to Intruder" in Traffic).
+
+### Changed
+
+- SQL injection checks know more database errors (SQLite, SQL Server,
+  Oracle, driver stack traces), try numbers both bare and quoted, and
+  report a quote that breaks the server with no message as tentative.
+- A failed login request sent as a role no longer logs the role in
+  again.
+- `krypton findings list --json` prints findings for scripts.
 
 ## 0.1.0 - 2026-12-06
 

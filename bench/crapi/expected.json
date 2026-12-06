@@ -1,0 +1,7 @@
+{
+  "app": "crAPI",
+  "flaws": [
+    { "name": "Server-side request forgery in contact mechanic", "class": "ssrf", "location": "POST /workshop/api/merchant/contact_mechanic", "parameter": "mechanic_api" },
+    { "name": "SQL injection in apply coupon (PostgreSQL)", "class": "sqli", "location": "POST /workshop/api/shop/apply_coupon", "parameter": "coupon_code" }
+  ]
+}

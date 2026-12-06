@@ -1,0 +1,35 @@
+{
+  "app": "OWASP Juice Shop",
+  "flaws": [
+    {
+      "name": "SQL injection in product search",
+      "class": "sqli",
+      "location": "GET /rest/products/search",
+      "parameter": "q"
+    },
+    {
+      "name": "SQL injection in login",
+      "class": "sqli",
+      "location": "POST /rest/user/login",
+      "parameter": "email"
+    },
+    {
+      "name": "Server-side request forgery in profile image URL",
+      "class": "ssrf",
+      "location": "POST /profile/image/url",
+      "parameter": "imageUrl"
+    },
+    {
+      "name": "Open redirect with an allow-list bypass",
+      "class": "redirect",
+      "location": "GET /redirect",
+      "parameter": "to"
+    },
+    {
+      "name": "Server-side template injection in the user name (shown on /profile)",
+      "class": "ssti",
+      "location": "POST /profile",
+      "parameter": "username"
+    }
+  ]
+}

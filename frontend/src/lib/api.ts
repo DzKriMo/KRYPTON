@@ -508,6 +508,7 @@ export type McpSendPolicy = "off" | "in_scope";
 export interface CallbackSettings {
   server: string;
   domain: string | null;
+  probe_url: string | null;
   wait_seconds: number;
 }
 
@@ -553,8 +554,13 @@ export const api = {
   markFinding: (id: string, status: FindingStatus) => invoke<Finding>("mark_finding", { id, status }),
   scanHistory: () => invoke<{ exchanges: number; new_findings: number }>("scan_history"),
   callbackSettings: () => invoke<CallbackSettings | null>("callback_settings"),
-  setCallbackSettings: (server: string, token: string, domain: string | null, waitSeconds: number) =>
-    invoke<void>("set_callback_settings", { server, token, domain, waitSeconds }),
+  setCallbackSettings: (
+    server: string,
+    token: string,
+    domain: string | null,
+    probeUrl: string | null,
+    waitSeconds: number,
+  ) => invoke<void>("set_callback_settings", { server, token, domain, probeUrl, waitSeconds }),
   clearCallbackSettings: () => invoke<void>("clear_callback_settings"),
   pollCallbacks: () => invoke<{ interactions: number; matched: number; new_findings: number }>("poll_callbacks"),
 

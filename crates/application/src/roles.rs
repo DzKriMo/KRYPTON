@@ -12,6 +12,7 @@ use krypton_http_model::{crlf_head, find_head_end, fix_content_length};
 use krypton_proxy::client::ClientOptions;
 use regex::Regex;
 use time::OffsetDateTime;
+use url::Url;
 
 use crate::repeater::{JobLink, SendRequest};
 use crate::service::{AppError, Krypton};
@@ -186,12 +187,35 @@ pub(crate) fn absorb(definition: &RoleDefinition, state: &mut RoleState, respons
     *state != before
 }
 
-/// True if a response shows the role is no longer logged in.
-fn logged_out(definition: &RoleDefinition, record: &ExchangeRecord, response: &[u8]) -> bool {
-    if record
-        .status_code
-        .is_some_and(|s| definition.relogin.statuses.contains(&s))
+/// The method and path of a request, without the query.
+fn endpoint(request: &[u8]) -> Option<(String, String)> {
+    let line = request.split(|&b| b == b'\n').next()?;
+    let line = String::from_utf8_lossy(line);
+    let mut words = line.split_whitespace();
+    let method = words.next()?.to_ascii_uppercase();
+    let target = words.next()?;
+    let target = Url::parse(target)
+        .map(|u| u.path().to_string())
+        .unwrap_or_else(|_| target.to_string());
+    let path = target.split('?').next().unwrap_or_default().to_string();
+    Some((method, path))
+}
+
+/// Whether a response shows the role's session has ended. A refusal from
+/// the login request itself means the credentials were wrong, not that
+/// the session ended, so it never counts.
+fn logged_out(
+    definition: &RoleDefinition,
+    request: &[u8],
+    status: Option<u16>,
+    response: &[u8],
+) -> bool {
+    if let Some(login) = &definition.login
+        && endpoint(login.request.as_bytes()).is_some_and(|l| endpoint(request) == Some(l))
     {
+        return false;
+    }
+    if status.is_some_and(|s| definition.relogin.statuses.contains(&s)) {
         return true;
     }
     definition.relogin.body_match.as_deref().is_some_and(|p| {
@@ -362,7 +386,14 @@ impl Krypton {
             .send_with_role(actor, &role, &request, options, job)
             .await?;
         let bytes = response.clone().unwrap_or_default();
-        if role.definition.login.is_none() || !logged_out(&role.definition, &record, &bytes) {
+        if role.definition.login.is_none()
+            || !logged_out(
+                &role.definition,
+                &request.request,
+                record.status_code,
+                &bytes,
+            )
+        {
             return Ok((record, response));
         }
         let role = self.relog(actor, role, options, job).await?;
@@ -418,6 +449,18 @@ impl Krypton {
 mod tests {
     use super::*;
     use krypton_domain::{Extraction, Relogin};
+
+    #[test]
+    fn a_refused_login_is_not_a_lost_session() {
+        let definition: RoleDefinition = serde_json::from_str(
+            r#"{"name":"u","login":{"target":"http://a","request":"POST /login HTTP/1.1\nHost: a\n\nu=x"}}"#,
+        )
+        .expect("definition");
+        let login = b"POST http://a/login?next=/ HTTP/1.1\r\n\r\n";
+        assert!(!logged_out(&definition, login, Some(401), b""));
+        let other = b"GET /account HTTP/1.1\r\n\r\n";
+        assert!(logged_out(&definition, other, Some(401), b""));
+    }
 
     fn state(cookies: &[(&str, &str)], values: &[(&str, &str)]) -> RoleState {
         RoleState {

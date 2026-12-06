@@ -30,7 +30,8 @@ what meets it.
    | ----- | ------------- | ---------- |
    | `reflected-xss` | A unique marker followed by `<x` comes back unencoded in an HTML response. | firm (no browser runs the page) |
    | `sql-injection-error` | Appending `'` produces a database error message that the baseline does not have, and appending `''` makes it go away. | firm |
-   | `sql-injection-boolean` | An always-true condition leaves the response as the baseline (same status, length within 2%) and an always-false one changes it, and the pair behaves the same way a second time. | firm |
+   | `sql-injection-error` (no message) | Appending `'` gives a server error (5xx) the baseline does not have, `''` does not, and `'''` does again. | tentative |
+   | `sql-injection-boolean` | An always-true condition leaves the response as the baseline (same status, length within 2%) and an always-false one changes it, and the pair behaves the same way a second time. A value that looks like a number is tried both bare and quoted. | firm |
    | `path-traversal` | A traversal path returns text only a system file contains (`root:x:0:0:` from `/etc/passwd`, or the header of `win.ini`), absent from the baseline. | certain |
    | `open-redirect` | The response is a redirect whose `Location` host is `krypton-redirect.invalid`, a name that can never resolve. | certain |
    | `template-injection` | An expression such as `{{7*191}}` comes back as `1337`, and a second, different one (`7*293`) comes back as `2051`. | certain |
@@ -41,6 +42,11 @@ what meets it.
    sent.
 7. **Evidence is the probe and the response that proved it**, with the
    exchanges recorded in history, so a person can replay them.
+
+   The database error messages known are MySQL and MariaDB, PostgreSQL,
+   SQLite, Oracle and SQL Server messages, and the stack traces of
+   common database drivers (Sequelize, JDBC, Hibernate, psycopg2, PDO).
+   The list grows when the benchmark (`bench/`) shows one missing.
 
 ## Consequences
 

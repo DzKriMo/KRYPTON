@@ -1,0 +1,6 @@
+POST /profile/image/url HTTP/1.1
+Host: 127.0.0.1:13000
+Content-Type: application/x-www-form-urlencoded
+Content-Length: 42
+
+imageUrl=https%3A%2F%2Fexample.org%2Fa.png

@@ -1,0 +1,6 @@
+POST /rest/user/login HTTP/1.1
+Host: 127.0.0.1:13000
+Content-Type: application/json
+Content-Length: 53
+
+{"email":"bench@juice.test","password":"Bench-12345"}

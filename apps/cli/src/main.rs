@@ -283,6 +283,9 @@ enum FindingsCommand {
         check: Option<String>,
         #[arg(long, default_value_t = 100)]
         limit: u32,
+        /// Print the findings as a JSON array, with evidence, for scripts.
+        #[arg(long)]
+        json: bool,
     },
     /// Show a finding with its evidence and how to reproduce it.
     Show { id: String },
@@ -792,6 +795,10 @@ enum OastCommand {
         /// The domain served by the server's DNS listener.
         #[arg(long)]
         domain: Option<String>,
+        /// The address probes send the target to, if it reaches the server
+        /// by another name, such as http://host.docker.internal:8080.
+        #[arg(long)]
+        probe_url: Option<String>,
         /// Seconds a scan waits for callbacks after its last probe.
         #[arg(long, default_value_t = 10)]
         wait: u64,

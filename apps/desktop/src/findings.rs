@@ -61,6 +61,7 @@ pub async fn scan_history(state: State<'_, AppState>) -> Result<PassiveScan> {
 pub struct CallbackView {
     server: String,
     domain: Option<String>,
+    probe_url: Option<String>,
     wait_seconds: u64,
 }
 
@@ -73,6 +74,7 @@ pub async fn callback_settings(state: State<'_, AppState>) -> Result<Option<Call
         .map(|c| CallbackView {
             server: c.server,
             domain: c.domain,
+            probe_url: c.probe_url,
             wait_seconds: c.wait_seconds,
         }))
 }
@@ -83,6 +85,7 @@ pub async fn set_callback_settings(
     server: String,
     token: String,
     domain: Option<String>,
+    probe_url: Option<String>,
     wait_seconds: u64,
     state: State<'_, AppState>,
 ) -> Result<()> {
@@ -101,6 +104,7 @@ pub async fn set_callback_settings(
             server,
             token,
             domain: domain.filter(|d| !d.trim().is_empty()),
+            probe_url: probe_url.filter(|p| !p.trim().is_empty()),
             wait_seconds,
         }),
     )

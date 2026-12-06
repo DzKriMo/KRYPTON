@@ -1,0 +1,14 @@
+{
+  "app": "DVWA 1.10 (security low)",
+  "flaws": [
+    { "name": "SQL injection", "class": "sqli", "location": "GET /vulnerabilities/sqli/", "parameter": "id" },
+    { "name": "Blind SQL injection", "class": "sqli", "location": "GET /vulnerabilities/sqli_blind/", "parameter": "id" },
+    { "name": "SQL injection in the brute force login", "class": "sqli", "location": "GET /vulnerabilities/brute/", "parameter": "username" },
+    { "name": "Reflected cross-site scripting", "class": "xss", "location": "GET /vulnerabilities/xss_r/", "parameter": "name" },
+    { "name": "DOM cross-site scripting (written by the page's script)", "class": "xss", "location": "GET /vulnerabilities/xss_d/", "parameter": "default" },
+    { "name": "Stored cross-site scripting in the guestbook name", "class": "xss", "location": "POST /vulnerabilities/xss_s/", "parameter": "txtName" },
+    { "name": "Stored cross-site scripting in the guestbook message", "class": "xss", "location": "POST /vulnerabilities/xss_s/", "parameter": "mtxMessage" },
+    { "name": "Local file inclusion", "class": "traversal", "location": "GET /vulnerabilities/fi/", "parameter": "page" },
+    { "name": "OS command injection", "class": "cmdi", "location": "POST /vulnerabilities/exec/", "parameter": "ip" }
+  ]
+}

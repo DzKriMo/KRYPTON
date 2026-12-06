@@ -29,7 +29,7 @@ static ERRORS: LazyLock<Vec<(&'static str, Severity, Regex)>> = LazyLock::new(||
             "SQL error",
             Severity::Medium,
             regex(
-                r"(?i)you have an error in your sql syntax|ORA-\d{5}|SQLSTATE\[|pg_query\(\)|unterminated quoted string|SQLite3?::|System\.Data\.SqlClient|Microsoft OLE DB Provider for SQL Server|syntax error at or near",
+                r"(?i)you have an error in your sql syntax|ORA-\d{5}|SQLSTATE\[|pg_query\(\)|unterminated quoted string|SQLite3?::|SQLITE_ERROR|sqlite3\.OperationalError|SQLiteException|System\.Data\.SqlClient|Microsoft OLE DB Provider for SQL Server|Unclosed quotation mark after the character string|quoted string not properly terminated|syntax error at or near|Warning: mysqli?_|PG::SyntaxError|sequelize/lib/dialects/|java\.sql\.SQLException|org\.hibernate\.exception|psycopg2\.errors|PDOException",
             ),
         ),
         (
@@ -688,6 +688,24 @@ mod tests {
     }
 
     const GET: &str = "GET / HTTP/1.1\r\nHost: a.test\r\n\r\n";
+
+    #[test]
+    fn sql_errors_from_each_database_are_known() {
+        for text in [
+            "You have an error in your SQL syntax near ''",
+            "Warning: mysqli_fetch_array() expects parameter 1",
+            "SQLITE_ERROR: near &quot;&#39;%&#39;&quot;: syntax error",
+            "sqlite3.OperationalError: unrecognized token",
+            "ERROR: syntax error at or near \"'\"",
+            "Unclosed quotation mark after the character string ''.",
+            "ORA-01756: quoted string not properly terminated",
+            "at Query.run (/app/node_modules/sequelize/lib/dialects/sqlite/query.js:183:12)",
+            "java.sql.SQLException: unexpected token",
+        ] {
+            assert!(sql_error(text).is_some(), "{text}");
+        }
+        assert!(sql_error("Your syntax is fine").is_none());
+    }
 
     #[test]
     fn a_bare_https_page_is_missing_its_headers() {

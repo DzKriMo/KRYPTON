@@ -1,0 +1,9 @@
+{
+  "name": "user",
+  "headers": ["Authorization: Bearer {{token}}"],
+  "login": {
+    "target": "http://127.0.0.1:8888",
+    "request": "POST /identity/api/auth/login HTTP/1.1\nHost: 127.0.0.1:8888\nContent-Type: application/json\nContent-Length: 54\n\n{\"email\":\"bench@crapi.test\",\"password\":\"Bench-12345!\"}"
+  },
+  "extract": [{ "name": "token", "from": { "kind": "body", "pattern": "\"token\":\"([^\"]+)\"" } }]
+}

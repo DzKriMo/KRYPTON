@@ -37,6 +37,7 @@ pub fn run(project: &Path, cmd: FindingsCommand) -> Result<()> {
             host,
             check,
             limit,
+            json,
         } => {
             let query = FindingQuery {
                 min_severity: min_severity
@@ -53,6 +54,10 @@ pub fn run(project: &Path, cmd: FindingsCommand) -> Result<()> {
                 offset: 0,
             };
             let findings = app.findings(&query)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&findings)?);
+                return Ok(());
+            }
             if findings.is_empty() {
                 println!("No findings.");
             }
