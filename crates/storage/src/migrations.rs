@@ -257,6 +257,14 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX findings_severity ON findings (severity DESC, last_ms DESC);
     "#,
+    // Version 11: probes waiting for an out-of-band callback (ADR 0020).
+    r#"
+    CREATE TABLE callback_probes (
+        id        TEXT    PRIMARY KEY,
+        sighting  TEXT    NOT NULL,
+        sent_ms   INTEGER NOT NULL
+    );
+    "#,
 ];
 
 /// The schema version this build writes.

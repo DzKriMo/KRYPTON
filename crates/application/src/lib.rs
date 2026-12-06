@@ -40,7 +40,7 @@ pub use krypton_proxy::{
 pub use krypton_storage::{ResultOrder, ResultQuery};
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
 pub use rewrite::{ProjectRewriter, apply_rules};
-pub use scanner::PassiveScan;
+pub use scanner::{CallbackPoll, PassiveScan};
 pub use service::{
     AppError, Krypton, MessagePart, MessageView, Overview, Redaction, SENSITIVE_HEADERS,
 };

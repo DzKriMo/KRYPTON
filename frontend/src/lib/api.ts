@@ -504,6 +504,13 @@ export interface AuditEntry {
 
 export type McpSendPolicy = "off" | "in_scope";
 
+/** Where the callback server for blind checks is. The token is never sent back. */
+export interface CallbackSettings {
+  server: string;
+  domain: string | null;
+  wait_seconds: number;
+}
+
 export const api = {
   openProject: (path: string) => invoke<Overview>("open_project", { path }),
   createProject: (path: string, name: string) =>
@@ -545,6 +552,11 @@ export const api = {
     invoke<Finding[]>("findings", { minSeverity, status, host }),
   markFinding: (id: string, status: FindingStatus) => invoke<Finding>("mark_finding", { id, status }),
   scanHistory: () => invoke<{ exchanges: number; new_findings: number }>("scan_history"),
+  callbackSettings: () => invoke<CallbackSettings | null>("callback_settings"),
+  setCallbackSettings: (server: string, token: string, domain: string | null, waitSeconds: number) =>
+    invoke<void>("set_callback_settings", { server, token, domain, waitSeconds }),
+  clearCallbackSettings: () => invoke<void>("clear_callback_settings"),
+  pollCallbacks: () => invoke<{ interactions: number; matched: number; new_findings: number }>("poll_callbacks"),
 
   roles: () => invoke<Role[]>("roles"),
   saveRole: (definition: RoleDefinition) => invoke<Role>("save_role", { definition }),

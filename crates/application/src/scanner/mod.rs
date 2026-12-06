@@ -2,9 +2,13 @@
 //! recorded; what they see is merged into findings.
 
 mod active;
+mod callbacks;
 mod passive;
 
+pub use callbacks::CallbackPoll;
+
 use std::collections::HashSet;
+use std::time::Duration;
 
 use krypton_domain::{
     Actor, AuditEvent, AuditOutcome, Finding, FindingQuery, FindingStatus, JobLimits, ScanSpec,
@@ -16,7 +20,7 @@ use serde::Serialize;
 use tracing::warn;
 use uuid::Uuid;
 
-use crate::jobs::{JobPlan, JobWork, StartedJob};
+use crate::jobs::{JobPlan, JobWork, Settle, StartedJob};
 use crate::service::{AppError, Krypton};
 use crate::sitemap::ExchangeView;
 
@@ -76,6 +80,11 @@ impl Krypton {
         self.finding(id)
     }
 
+    /// The ids of the active checks that need a callback server.
+    pub fn blind_checks() -> &'static [&'static str] {
+        active::BLIND
+    }
+
     /// The ids of the active checks.
     pub fn active_checks() -> &'static [&'static str] {
         active::CHECKS
@@ -116,7 +125,27 @@ impl Krypton {
             checks.insert(check);
         }
         let store = self.store();
-        let mut work = active::ScanWork::new(self.shared_store(), spec.role.clone());
+        let config = store.callback_config()?;
+        if config.is_none() {
+            if let Some(blind) = spec
+                .checks
+                .iter()
+                .find(|c| active::BLIND.contains(&c.as_str()))
+            {
+                return Err(AppError::Invalid(format!(
+                    "`{blind}` needs a callback server; set one first (krypton oast set)"
+                )));
+            }
+        }
+        let mut work = active::ScanWork::new(
+            self.shared_store(),
+            spec.role.clone(),
+            config.as_ref().map(callbacks::CallbackTarget::new),
+        );
+        let settle = config.as_ref().map(|c| Settle {
+            wait: Duration::from_secs(c.wait_seconds),
+            sent: work.blind_counter(),
+        });
         let (mut requests, mut points) = (0usize, 0usize);
         for id in &spec.exchanges {
             let record = self.exchange(*id)?;
@@ -160,6 +189,7 @@ impl Krypton {
             target: format!("{requests} requests"),
             spec: serde_json::to_string(spec).map_err(|e| AppError::Invalid(e.to_string()))?,
             work: Box::new(work),
+            settle,
         };
         self.start_job(actor, plan, limits, options)
     }

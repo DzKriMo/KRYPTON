@@ -71,6 +71,9 @@ server and a first desktop app. There is no crawler or scanner yet. See
   path traversal, open redirect, template injection and command
   injection, each reported only when it meets a written confirmation
   standard, usually a second probe that must behave as predicted.
+- **Out-of-band callbacks.** A callback server you run yourself
+  (`krypton oast serve`) hears DNS lookups and HTTP requests from the
+  target, so scans also confirm blind SSRF and blind command injection.
 - **Jobs.** Intruder, the crawler, access tests and scans run as jobs with a rate, a concurrency and a
   request limit the engine enforces. Jobs can be paused, resumed and
   cancelled from the desktop app or the CLI, whichever started them.
@@ -174,6 +177,11 @@ krypton findings show <finding-id>
 
 # Actively test the parameters of everything captured for a host.
 krypton scan --host app.local
+
+# Run a callback server on a host the target can reach, then point the
+# project at it so scans also look for blind SSRF and command injection.
+krypton oast serve --http 0.0.0.0:8080 --token "$OAST_TOKEN"
+krypton oast set --server http://oast.example.com:8080 --token "$OAST_TOKEN"
 
 # Crawl the application, two links deep, and see what it found.
 krypton crawl --seed http://app.local:8080/ --depth 2

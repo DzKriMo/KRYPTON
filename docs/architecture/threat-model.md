@@ -37,6 +37,8 @@ defend against and where. It will grow with the code.
 | Session credentials in roles leaking | MCP clients cannot read or use roles; the audit log names roles, never cookie or token values; the desktop shows values only after an audited reveal; login passwords can stay in project variables |
 | Access tests changing data or reusing the original session | Requests are sent again only for GET, HEAD and OPTIONS unless a person includes other methods; the original credential headers are removed before each send; MCP clients cannot start access tests |
 | An active scan damaging the application | Scans run as jobs with the engine's limits, in scope only; only GET, HEAD and OPTIONS requests are tested unless a person includes others; probes are harmless markers and arithmetic, never destructive commands; MCP clients cannot start scans |
+| The callback server leaking what targets sent it | Reading records needs the token, compared in constant time; records live in memory only; the server runs on a host the tester controls, not a third-party service; MCP clients cannot read the project's token or poll |
+| Callback probes doing harm | Blind probes only look up a name or fetch a URL on the tester's own server; they run in scans, under the same limits and scope checks |
 | An AI client starting a large attack | MCP jobs need the project's MCP send policy and are held to 2 per second, 1 at a time and 500 requests |
 | Repeater reaching out-of-scope hosts | The exact destination URL is checked before connecting; refusals are audited and nothing is sent |
 | Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |

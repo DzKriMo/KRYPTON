@@ -168,3 +168,36 @@ pub struct FindingQuery {
     pub limit: u32,
     pub offset: u32,
 }
+
+/// Where the callback server for out-of-band checks is (ADR 0020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallbackConfig {
+    /// Where KRYPTON polls, such as `https://oast.example.com`. Probes that
+    /// need an HTTP address use it too when there is no domain.
+    pub server: String,
+    /// The token the server was started with.
+    pub token: String,
+    /// The domain whose name server is the callback server, such as
+    /// `oast.example.com`. Without it, probes use the server's address and
+    /// DNS lookups are not heard.
+    #[serde(default)]
+    pub domain: Option<String>,
+    /// How long a scan waits after its last probe before it polls.
+    #[serde(default = "default_wait")]
+    pub wait_seconds: u64,
+}
+
+fn default_wait() -> u64 {
+    10
+}
+
+/// A probe sent with a callback id, waiting to be heard from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallbackProbe {
+    pub id: String,
+    /// What to record if the id is heard. Evidence of the callback is added
+    /// to it.
+    pub sighting: Sighting,
+    #[serde(with = "time::serde::rfc3339")]
+    pub sent_at: OffsetDateTime,
+}

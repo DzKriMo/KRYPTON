@@ -63,6 +63,11 @@ proxy and exposes every operation clients need.
 Inspector's lenient parser and span-preserving edits, JWT decoding and
 encodings. It never decides how traffic is relayed (ADR 0009).
 
+**oast** is the callback server for blind checks: an HTTP and DNS
+listener that records anything carrying a probe id, read back with a
+token. It depends on no other KRYPTON crate, so it can run alone on a
+public host (ADR 0020).
+
 **mcp-server** maps MCP tool calls onto application methods. See
 [ADR 0003](docs/decisions/0003-mcp-server.md).
 

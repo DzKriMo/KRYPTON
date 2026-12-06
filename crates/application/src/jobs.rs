@@ -14,6 +14,7 @@ use krypton_storage::ResultQuery;
 use time::OffsetDateTime;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until};
+use tracing::warn;
 use uuid::Uuid;
 
 use crate::repeater::{JobLink, McpSendPolicy, SendRequest};
@@ -79,6 +80,16 @@ pub(crate) struct JobPlan {
     /// The spec as JSON, kept so a job can be read back or run again.
     pub spec: String,
     pub work: Box<dyn JobWork>,
+    /// Out-of-band probes to wait for once every request is sent.
+    pub settle: Option<Settle>,
+}
+
+/// A job that sent probes with callback ids waits this long after its
+/// last request, then polls the callback server once (ADR 0020).
+pub(crate) struct Settle {
+    pub wait: Duration,
+    /// How many probes went out; nothing to wait for if none did.
+    pub sent: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// A job that has been recorded and audited and is ready to run.
@@ -110,7 +121,16 @@ impl StartedJob {
             options,
         } = self;
         let id = record.id;
-        let outcome = drive(&app, &actor, &record, plan, options).await;
+        let settle = plan.settle.as_ref().map(|s| (s.wait, Arc::clone(&s.sent)));
+        let outcome = drive(&app, &actor, &record, plan, options.clone()).await;
+        if let (Ok((JobStatus::Finished, _)), Some((wait, sent))) = (&outcome, settle)
+            && sent.load(std::sync::atomic::Ordering::Relaxed) > 0
+        {
+            sleep(wait).await;
+            if let Err(e) = app.poll_callbacks(&actor, &options).await {
+                warn!(job = %id, "could not poll the callback server: {e}");
+            }
+        }
         let store = app.store();
         let (status, error, counts) = match &outcome {
             Ok((status, counts)) => (*status, None, *counts),

@@ -18,6 +18,7 @@ krypton-application.workspace = true
 krypton-domain.workspace = true
 krypton-http-model.workspace = true
 krypton-mcp-server.workspace = true
+krypton-oast.workspace = true
 krypton-proxy.workspace = true
 krypton-scope.workspace = true
 krypton-tls.workspace = true

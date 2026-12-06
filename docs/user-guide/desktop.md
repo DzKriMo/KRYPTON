@@ -244,6 +244,15 @@ ADR 0019, usually by sending a second probe that must behave as
 predicted. Only GET, HEAD and OPTIONS requests are tested unless you tick
 **Methods that change data**. Pick a role to scan logged-in pages.
 
+**Callbacks** points the project at a callback server you run with
+`krypton oast serve` (ADR 0020): its address, its token and, if its DNS
+listener serves a domain, that domain. With one set, scans also test for
+blind server-side request forgery and blind command injection, which
+only show when the target contacts the server. A scan waits a few
+seconds after its last probe and asks the server what it heard;
+**Check callbacks** asks again later. The token is never shown again
+once saved; leave the field blank when changing the other settings.
+
 ## WebSockets
 
 Select a handshake (status 101) in Traffic to see its messages under the

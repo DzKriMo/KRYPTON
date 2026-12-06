@@ -366,6 +366,9 @@ pub fn scan(project: &Path, args: ScanArgs) -> Result<()> {
     if found.is_empty() {
         println!("No active findings.");
     }
+    if app.callback_config()?.is_none() {
+        println!("Blind checks were skipped: no callback server is set (krypton oast set).");
+    }
     for f in &found {
         println!(
             "{}  {:<8} {:<9} {} {}  {}",

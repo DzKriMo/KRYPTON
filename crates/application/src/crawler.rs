@@ -475,6 +475,7 @@ impl Krypton {
             target: spec.seeds.join(", "),
             spec: serde_json::to_string(spec).map_err(|e| AppError::Invalid(e.to_string()))?,
             work: Box::new(work),
+            settle: None,
         };
         self.start_job(actor, plan, limits, options)
     }

@@ -7,6 +7,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Out-of-band callbacks (ADR 0020): `krypton oast serve` runs a
+  self-hosted callback server that records HTTP requests and DNS lookups
+  carrying a probe's id, read back with a token. With a server set
+  (`krypton oast set`, desktop Findings page), scans also look for blind
+  server-side request forgery and blind command injection, confirmed
+  when the server hears the probe. Project schema version 11.
+
 - Active scanning (ADR 0019): reflected XSS, error and boolean SQL
   injection, path traversal, open redirect, server-side template
   injection and OS command injection, tested in query, form and JSON

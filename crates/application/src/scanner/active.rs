@@ -4,15 +4,20 @@
 //! predicted.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 
-use krypton_domain::{Confidence, Evidence, ExchangeId, JobResult, Severity, Sighting};
+use krypton_domain::{
+    CallbackProbe, Confidence, Evidence, ExchangeId, JobResult, Severity, Sighting,
+};
 use krypton_http_model::{find_head_end, fix_content_length};
 use krypton_storage::Store;
 use regex::Regex;
+use time::OffsetDateTime;
 use tracing::warn;
 use url::Url;
 
+use super::callbacks::CallbackTarget;
 use super::passive::{response_text, sql_error};
 use crate::jobs::{Inspector, JobWork, Planned};
 use crate::sitemap::{header_values, path_template, split_message};
@@ -26,7 +31,12 @@ pub const CHECKS: &[&str] = &[
     "open-redirect",
     "template-injection",
     "command-injection",
+    "ssrf",
+    "command-injection-blind",
 ];
+
+/// Checks that need a callback server (ADR 0020).
+pub const BLIND: &[&str] = &["ssrf", "command-injection-blind"];
 
 /// Where the redirect probe points. `.invalid` never resolves.
 const REDIRECT_HOST: &str = "krypton-redirect.invalid";
@@ -34,6 +44,12 @@ const REDIRECT_HOST: &str = "krypton-redirect.invalid";
 static REDIRECT_PARAM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)url|redirect|next|return|goto|dest|continue|target|callback|forward")
         .expect("pattern")
+});
+static URL_PARAM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)url|uri|link|src|source|dest|redirect|callback|webhook|feed|host|site|domain|image|img|proxy|fetch|load|endpoint|server",
+    )
+    .expect("pattern")
 });
 static FILE_PARAM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)file|path|page|template|doc|include|folder|dir|download|load")
@@ -59,6 +75,10 @@ const TEMPLATES: &[&str] = &["{{A*B}}", "${A*B}", "<%= A*B %>", "#{A*B}"];
 
 /// Shell separators for command injection.
 const SHELLS: &[&str] = &[";", "|", "&&", "\n"];
+
+/// Ways in for blind command injection. `$(` and a backtick wrap the
+/// command; the rest come before it.
+const BLIND_SHELLS: &[&str] = &[";", "|", "&&", "\n", "$(", "`"];
 
 /// Where in a request a value sits.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -131,6 +151,12 @@ enum Step {
         round: u8,
         first: Option<ExchangeId>,
     },
+    /// A probe that only a callback can confirm. `separator` is empty for
+    /// server-side request forgery.
+    Blind {
+        id: String,
+        separator: &'static str,
+    },
 }
 
 struct Probe {
@@ -150,6 +176,9 @@ pub(crate) struct ScanWork {
     reported: HashSet<(String, ExchangeId, String)>,
     role: Option<String>,
     sent: u64,
+    callbacks: Option<CallbackTarget>,
+    /// Probes sent with callback ids.
+    blind_sent: Arc<AtomicU64>,
 }
 
 fn encode(value: &str) -> String {
@@ -325,7 +354,11 @@ fn product(round: u8) -> (u32, u32, u32) {
 }
 
 impl ScanWork {
-    pub(crate) fn new(store: Arc<Store>, role: Option<String>) -> Self {
+    pub(crate) fn new(
+        store: Arc<Store>,
+        role: Option<String>,
+        callbacks: Option<CallbackTarget>,
+    ) -> Self {
         let token = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
         Self {
             store,
@@ -336,7 +369,14 @@ impl ScanWork {
             reported: HashSet::new(),
             role,
             sent: 0,
+            callbacks,
+            blind_sent: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Counts the probes sent with callback ids.
+    pub(crate) fn blind_counter(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.blind_sent)
     }
 
     fn push(&mut self, probe: Probe) {
@@ -432,6 +472,24 @@ impl ScanWork {
                     ));
                 }
             }
+            if self.callbacks.is_some()
+                && checks.contains("ssrf")
+                && (URL_PARAM.is_match(&point.name)
+                    || point.value.contains("://")
+                    || point.value.starts_with("www."))
+            {
+                let id = krypton_oast::new_id();
+                self.push(probe("ssrf", Step::Blind { id, separator: "" }));
+            }
+            if self.callbacks.is_some() && checks.contains("command-injection-blind") {
+                for separator in BLIND_SHELLS {
+                    let id = krypton_oast::new_id();
+                    self.push(probe(
+                        "command-injection-blind",
+                        Step::Blind { id, separator },
+                    ));
+                }
+            }
             if checks.contains("command-injection") {
                 for separator in SHELLS {
                     self.push(probe(
@@ -474,6 +532,24 @@ impl ScanWork {
                 let (a, b, _) = product(*round);
                 format!("{original}{separator}echo kr$(({a}*{b}))kr")
             }
+            Step::Blind { id, separator } => {
+                let Some(target) = &self.callbacks else {
+                    return original.clone();
+                };
+                let url = target.url(id);
+                if separator.is_empty() {
+                    return url;
+                }
+                let command = match target.name(id) {
+                    Some(name) => format!("nslookup {name};curl -s {url}"),
+                    None => format!("curl -s {url}"),
+                };
+                match *separator {
+                    "$(" => format!("{original}$({command})"),
+                    "`" => format!("{original}`{command}`"),
+                    _ => format!("{original}{separator}{command}"),
+                }
+            }
         }
     }
 
@@ -486,48 +562,55 @@ impl ScanWork {
         if !self.reported.insert(key) {
             return;
         }
+        let sighting = sighting(probe, exchange, found);
+        if let Err(e) = self.store.record_finding(&sighting) {
+            warn!("could not record a finding: {e}");
+        }
+    }
+
+    /// Keeps a blind probe so a callback with its id can be matched to it.
+    fn register(&self, probe: &Probe, id: &str, value: &str) {
         let place = format!(
             "{} parameter `{}`",
             probe.point.place.as_str(),
             probe.point.name
         );
-        let mut evidence: Vec<Evidence> = found
-            .evidence
-            .into_iter()
-            .map(|(exchange, part, snippet)| Evidence {
-                exchange,
-                part: part.to_string(),
-                snippet: snippet.chars().take(300).collect(),
-            })
-            .collect();
-        if evidence.is_empty() {
-            evidence.push(Evidence {
-                exchange,
-                part: "response".into(),
-                snippet: found.title.clone(),
-            });
-        }
-        let mut reproduction = vec![format!(
-            "Send the request of exchange {} again with the {place} set to the probe shown in \
-             the evidence (`krypton replay` on the evidence exchange sends it unchanged).",
-            probe.base.exchange
-        )];
-        reproduction.push(found.look_for);
-        let sighting = Sighting {
-            check: probe.check.to_string(),
-            title: format!("{} in {place}", found.title),
-            severity: found.severity,
-            confidence: found.confidence,
-            host: probe.base.host.clone(),
-            location: probe.base.location.clone(),
-            detail: format!("{}:{}", probe.point.place.as_str(), probe.point.name),
-            description: found.description,
-            remediation: found.remediation.to_string(),
-            reproduction,
-            evidence,
+        let found = if probe.check == "ssrf" {
+            Found {
+                title: "Server-side request forgery".into(),
+                severity: Severity::High,
+                confidence: Confidence::Certain,
+                description: "The application contacted the callback server at an address given \
+                in this parameter. An attacker can make the server reach internal services, \
+                cloud metadata endpoints and other hosts it can see."
+                    .into(),
+                remediation: "Fetch only from a fixed list of allowed hosts; resolve the name \
+                and refuse private, loopback and link-local addresses before connecting.",
+                look_for: format!("The callback server hears from the application with `{id}`."),
+                evidence: vec![(None, "request", value.to_string())],
+            }
+        } else {
+            Found {
+                title: "OS command injection (blind)".into(),
+                severity: Severity::Critical,
+                confidence: Confidence::Certain,
+                description: "A command appended to this parameter reached the callback server, \
+                so the value is run by a shell on the server even though the output is not \
+                shown."
+                    .into(),
+                remediation: "Do not pass user input to a shell; call programs with an argument \
+                list and validate input against an allow list.",
+                look_for: format!("The callback server hears from the application with `{id}`."),
+                evidence: vec![(None, "request", value.to_string())],
+            }
         };
-        if let Err(e) = self.store.record_finding(&sighting) {
-            warn!("could not record a finding: {e}");
+        let callback = CallbackProbe {
+            id: id.to_string(),
+            sighting: sighting(probe, None, found),
+            sent_at: OffsetDateTime::now_utc(),
+        };
+        if let Err(e) = self.store.add_callback_probe(&callback) {
+            warn!("could not keep a callback probe ({place}): {e}");
         }
     }
 
@@ -537,6 +620,50 @@ impl ScanWork {
             probe.base.exchange,
             probe.point.name.clone(),
         ))
+    }
+}
+
+/// The finding a probe proved, as a sighting.
+fn sighting(probe: &Probe, exchange: Option<ExchangeId>, found: Found) -> Sighting {
+    let place = format!(
+        "{} parameter `{}`",
+        probe.point.place.as_str(),
+        probe.point.name
+    );
+    let mut evidence: Vec<Evidence> = found
+        .evidence
+        .into_iter()
+        .map(|(exchange, part, snippet)| Evidence {
+            exchange,
+            part: part.to_string(),
+            snippet: snippet.chars().take(300).collect(),
+        })
+        .collect();
+    if evidence.is_empty() {
+        evidence.push(Evidence {
+            exchange,
+            part: "response".into(),
+            snippet: found.title.clone(),
+        });
+    }
+    let mut reproduction = vec![format!(
+        "Send the request of exchange {} again with the {place} set to the probe shown in \
+             the evidence (`krypton replay` on the evidence exchange sends it unchanged).",
+        probe.base.exchange
+    )];
+    reproduction.push(found.look_for);
+    Sighting {
+        check: probe.check.to_string(),
+        title: format!("{} in {place}", found.title),
+        severity: found.severity,
+        confidence: found.confidence,
+        host: probe.base.host.clone(),
+        location: probe.base.location.clone(),
+        detail: format!("{}:{}", probe.point.place.as_str(), probe.point.name),
+        description: found.description,
+        remediation: found.remediation.to_string(),
+        reproduction,
+        evidence,
     }
 }
 
@@ -559,6 +686,10 @@ impl JobWork for ScanWork {
                 continue;
             }
             let value = self.value(&probe);
+            if let Step::Blind { id, .. } = &probe.step {
+                self.register(&probe, id, &value);
+                self.blind_sent.fetch_add(1, Ordering::Relaxed);
+            }
             let request = inject(&probe.base.request, &probe.point, &value);
             let planned = Planned {
                 target: probe.base.target.clone(),
@@ -604,6 +735,13 @@ impl JobWork for ScanWork {
         let text = response_text(response);
         let base = Arc::clone(&probe.base);
         match probe.step.clone() {
+            Step::Blind { id, .. } => {
+                if let Some(exchange) = exchange
+                    && let Err(e) = self.store.set_callback_exchange(&id, exchange)
+                {
+                    warn!("could not update a callback probe: {e}");
+                }
+            }
             Step::Xss { marker } => {
                 let raw = format!("{marker}<x");
                 if media(response).contains("html") && text.contains(&raw) {

@@ -802,6 +802,7 @@ dependencies = [
  "krypton-domain",
  "krypton-http-model",
  "krypton-mcp-server",
+ "krypton-oast",
  "krypton-proxy",
  "krypton-scope",
  "krypton-tls",
@@ -822,6 +823,7 @@ dependencies = [
  "krypton-codec",
  "krypton-domain",
  "krypton-http-model",
+ "krypton-oast",
  "krypton-proxy",
  "krypton-scope",
  "krypton-storage",
@@ -885,6 +887,18 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "krypton-oast"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "time",
  "tokio",
  "tracing",

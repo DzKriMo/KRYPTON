@@ -78,7 +78,8 @@ Goal: a manual engagement without needing another proxy.
       ([ADR 0018](docs/decisions/0018-findings-and-passive-checks.md))
 - [x] Active checks with a written confirmation standard for each
       ([ADR 0019](docs/decisions/0019-active-checks.md))
-- [ ] Self-hostable out-of-band callback service
+- [x] Self-hostable out-of-band callback service
+      ([ADR 0020](docs/decisions/0020-out-of-band-callbacks.md))
 - [x] Findings with reproduction steps, evidence and confidence
 - [ ] Public benchmark against deliberately vulnerable apps, with method
 

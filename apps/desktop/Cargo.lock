@@ -1857,6 +1857,7 @@ dependencies = [
  "krypton-codec",
  "krypton-domain",
  "krypton-http-model",
+ "krypton-oast",
  "krypton-proxy",
  "krypton-scope",
  "krypton-storage",
@@ -1920,6 +1921,18 @@ version = "0.1.0"
 dependencies = [
  "httparse",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "krypton-oast"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

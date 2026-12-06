@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText, type Finding, type FindingStatus, type JobRecord } from "../lib/api";
+import { api, errorText, type CallbackSettings, type Finding, type FindingStatus, type JobRecord } from "../lib/api";
 import { RoleSelect } from "./RoleSelect";
 
 const STATUSES: { id: FindingStatus; label: string }[] = [
@@ -23,6 +23,59 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
   const [unsafe, setUnsafe] = useState(false);
   const [role, setRole] = useState<string | null>(null);
   const [job, setJob] = useState<JobRecord | null>(null);
+  const [callbacks, setCallbacks] = useState<CallbackSettings | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [server, setServer] = useState("");
+  const [token, setToken] = useState("");
+  const [domain, setDomain] = useState("");
+  const [wait, setWait] = useState(10);
+
+  const loadCallbacks = useCallback(() => {
+    api.callbackSettings().then(
+      (c) => {
+        setCallbacks(c);
+        setServer(c?.server ?? "");
+        setDomain(c?.domain ?? "");
+        setWait(c?.wait_seconds ?? 10);
+      },
+      (e) => setError(errorText(e)),
+    );
+  }, []);
+  useEffect(loadCallbacks, [loadCallbacks]);
+
+  const saveCallbacks = async () => {
+    try {
+      await api.setCallbackSettings(server.trim(), token, domain.trim() || null, wait);
+      setToken("");
+      setEditing(false);
+      setError(null);
+      loadCallbacks();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const clearCallbacks = async () => {
+    try {
+      await api.clearCallbackSettings();
+      setEditing(false);
+      loadCallbacks();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const poll = async () => {
+    try {
+      const result = await api.pollCallbacks();
+      setNote(
+        `Callback server: ${result.interactions} interactions, ${result.matched} from this project's probes, ${result.new_findings} new findings.`,
+      );
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
 
   const load = useCallback(() => {
     api.findings(minSeverity, status, host.trim()).then(
@@ -130,6 +183,51 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
               {job.status === "running" && (
                 <button className="subtle" onClick={() => void api.controlJob(job.id, "cancel").then(setJob)}>
                   Cancel
+                </button>
+              )}
+            </>
+          )}
+        </div>
+        <div className="toolbar">
+          <strong className="small">Callbacks</strong>
+          {editing ? (
+            <>
+              <input placeholder="https://oast.example.com" value={server} onChange={(e) => setServer(e.target.value)} />
+              <input
+                type="password"
+                placeholder={callbacks ? "Token (blank keeps it)" : "Token"}
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+              <input className="narrow" placeholder="DNS domain (optional)" value={domain} onChange={(e) => setDomain(e.target.value)} />
+              <label className="small" title="Seconds a scan waits for callbacks after its last probe">
+                Wait
+                <input className="narrower" type="number" min={0} max={300} value={wait} onChange={(e) => setWait(Number(e.target.value))} />
+              </label>
+              <button onClick={() => void saveCallbacks()}>Save</button>
+              {callbacks && (
+                <button className="subtle" onClick={() => void clearCallbacks()}>
+                  Remove
+                </button>
+              )}
+              <button className="subtle" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="muted small">
+                {callbacks
+                  ? `${callbacks.server}${callbacks.domain ? `, DNS ${callbacks.domain}` : ""}; scans run blind checks`
+                  : "No callback server; blind SSRF and command injection checks are skipped."}
+              </span>
+              <span className="grow" />
+              <button className="subtle" onClick={() => setEditing(true)}>
+                {callbacks ? "Change" : "Set up"}
+              </button>
+              {callbacks && (
+                <button className="subtle" onClick={() => void poll()} title="Ask the callback server what it heard">
+                  Check callbacks
                 </button>
               )}
             </>

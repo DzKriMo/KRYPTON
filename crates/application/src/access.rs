@@ -274,6 +274,7 @@ impl Krypton {
             target: format!("{} exchanges", spec.exchanges.len()),
             spec: serde_json::to_string(spec).map_err(|e| AppError::Invalid(e.to_string()))?,
             work: Box::new(AccessWork { queue, total }),
+            settle: None,
         };
         self.start_job(actor, plan, limits, options)
     }

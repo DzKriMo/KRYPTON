@@ -3,6 +3,7 @@
 mod commands;
 mod findings;
 mod jobs;
+mod oast;
 mod output;
 mod roles;
 mod rules;
@@ -106,6 +107,10 @@ enum Command {
     /// Actively test the parameters of captured requests for injection
     /// flaws. Findings are recorded as checks confirm them.
     Scan(ScanArgs),
+    /// The callback server for blind checks: run one, point the project
+    /// at one, and poll it.
+    #[command(subcommand)]
+    Oast(OastCommand),
     /// Roles to send requests as: headers, a session and a login request.
     #[command(subcommand)]
     Roles(RolesCommand),
@@ -757,6 +762,49 @@ struct SendArgs {
 }
 
 #[derive(Subcommand)]
+enum OastCommand {
+    /// Run a callback server. It needs no project. Records are kept in
+    /// memory until it stops.
+    Serve {
+        /// Where to listen for HTTP.
+        #[arg(long, default_value = "0.0.0.0:8080")]
+        http: SocketAddr,
+        /// Where to listen for DNS (UDP), such as 0.0.0.0:53. The callback
+        /// domain's NS record must point at this host.
+        #[arg(long)]
+        dns: Option<SocketAddr>,
+        /// The IPv4 address DNS answers A questions with, usually this
+        /// host's public address.
+        #[arg(long)]
+        answer: Option<std::net::Ipv4Addr>,
+        /// The token clients poll with. One is made up and printed if not
+        /// given.
+        #[arg(long, env = "KRYPTON_OAST_TOKEN", hide_env_values = true)]
+        token: Option<String>,
+    },
+    /// Point this project at a callback server.
+    Set {
+        /// scheme://host[:port] of the server, as KRYPTON reaches it.
+        #[arg(long)]
+        server: String,
+        #[arg(long, env = "KRYPTON_OAST_TOKEN", hide_env_values = true)]
+        token: String,
+        /// The domain served by the server's DNS listener.
+        #[arg(long)]
+        domain: Option<String>,
+        /// Seconds a scan waits for callbacks after its last probe.
+        #[arg(long, default_value_t = 10)]
+        wait: u64,
+    },
+    /// Show the project's callback settings, with the token hidden.
+    Show,
+    /// Stop using a callback server. Blind checks are skipped.
+    Clear,
+    /// Ask the server what it heard and record findings for matches.
+    Poll,
+}
+
+#[derive(Subcommand)]
 enum SettingsCommand {
     /// Show current settings.
     Show,
@@ -856,6 +904,7 @@ fn main() -> anyhow::Result<()> {
         Command::Roles(cmd) => roles::run(&cli.project, cmd),
         Command::Findings(cmd) => findings::run(&cli.project, cmd),
         Command::Scan(args) => jobs::scan(&cli.project, args),
+        Command::Oast(cmd) => oast::run(&cli.project, cmd),
         Command::Access(cmd) => jobs::access(&cli.project, cmd),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),
