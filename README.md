@@ -74,6 +74,9 @@ server and a first desktop app. There is no crawler or scanner yet. See
 - **Reports and exports that leave credentials behind.** Markdown, HTML
   or JSON reports and whole-project exports, with cookies, tokens, keys
   and passwords redacted on the way out.
+- **A browser for single-page apps.** `krypton browse` runs pages in
+  a headless Chrome or Edge through KRYPTON, recording the API calls
+  their scripts make and blocking anything out of scope.
 - **Plugins that see only what you grant.** Passive checks as
   WebAssembly modules with no access to files or the network, and only
   the parts of each exchange you allowed; see

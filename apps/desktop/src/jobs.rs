@@ -213,3 +213,24 @@ pub async fn control_job(
 pub async fn intruder_spec(id: String, state: State<'_, AppState>) -> Result<IntruderSpec> {
     state.app()?.intruder_spec(job_id(&id)?).map_err(text)
 }
+
+/// Crawls with a headless browser and returns when it is done.
+#[tauri::command]
+pub async fn browse(
+    seeds: Vec<String>,
+    depth: u32,
+    max_requests: u64,
+    role: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<krypton_application::BrowseReport> {
+    let spec = krypton_application::BrowseSpec {
+        seeds,
+        max_depth: depth,
+        max_pages: 200,
+        max_requests,
+        settle: std::time::Duration::from_millis(1500),
+        role,
+        browser: None,
+    };
+    state.app()?.browse(&ACTOR, &spec).await.map_err(text)
+}

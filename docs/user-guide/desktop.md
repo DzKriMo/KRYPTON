@@ -242,6 +242,15 @@ time, until the budget is spent or the approval ends.
 yourself, with its evidence exchanges, then pick a severity and choose
 **I checked it: make it a finding** to record it as a confirmed finding.
 
+## Crawling with a browser
+
+**Crawl with a browser** on the Crawler page opens the seeds in a
+headless Chrome or Edge from this machine, follows in-scope links, and
+waits on each page for its scripts. Everything the pages request goes
+through KRYPTON and lands in history and the site map; requests to hosts
+out of scope are blocked before they leave the browser, and the result
+lists them. HTTPS is recorded only when a CA exists.
+
 ## Findings
 
 Passive checks read every in-scope exchange as it is captured or sent and

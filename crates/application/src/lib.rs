@@ -7,6 +7,7 @@
 mod access;
 mod agent;
 mod assessment;
+mod browser;
 mod capture;
 mod crawler;
 mod diff;
@@ -35,6 +36,7 @@ pub use assessment::{
     ASSESSMENT_FORMAT, AssessmentFile, AssessmentResult, FindingDiff, RunOptions, diff_findings,
     render_summary,
 };
+pub use browser::{BrowseReport, BrowseSpec, find_browser};
 pub use diff::{
     CompareMode, CompareOptions, Comparison, DiffKind, DiffLine, DiffRow, DiffSide,
     compare_content, diff_lines, diff_text,

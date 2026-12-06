@@ -492,3 +492,31 @@ pub fn jobs(project: &Path, cmd: JobsCommand) -> Result<()> {
     }
     Ok(())
 }
+
+pub fn browse(project: &Path, args: crate::BrowseArgs) -> Result<()> {
+    let app = open(project)?;
+    let spec = krypton_application::BrowseSpec {
+        seeds: args.seed,
+        max_depth: args.depth,
+        max_pages: args.max_pages,
+        max_requests: args.max_requests,
+        settle: Duration::from_millis(args.wait_ms),
+        role: args.role,
+        browser: args.browser,
+    };
+    let runtime = tokio::runtime::Runtime::new()?;
+    let report = runtime.block_on(app.browse(&Actor::Cli, &spec))?;
+    println!(
+        "Opened {} pages; {} requests recorded, {} blocked, {} in-scope links found.",
+        report.pages, report.requests, report.blocked, report.links_found
+    );
+    if !report.https_recorded {
+        println!(
+            "HTTPS was not decrypted, so HTTPS requests were not recorded: create a CA with `krypton ca init`."
+        );
+    }
+    for (host, count) in &report.blocked_hosts {
+        println!("  blocked {count} requests to {host}");
+    }
+    Ok(())
+}

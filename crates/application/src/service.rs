@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use krypton_domain::{
-    Actor, AuditEvent, AuditOutcome, ExchangeId, ExchangeRecord, ProjectInfo, TrafficQuery,
+    Actor, AuditEvent, AuditOutcome, ExchangeId, ExchangeRecord, ProjectInfo, Source, TrafficQuery,
 };
 use krypton_http_model::redact_headers;
 use krypton_proxy::{CaptureSink, InterceptPolicy};
@@ -288,9 +288,16 @@ impl Krypton {
 
     /// A sink that stores what the proxy captures in this project.
     pub fn capture_sink(&self) -> Arc<dyn CaptureSink> {
+        self.capture_sink_as(Source::Proxy)
+    }
+
+    /// A capture sink that records exchanges with another source, such as
+    /// the browser crawler's proxy.
+    pub fn capture_sink_as(&self, source: Source) -> Arc<dyn CaptureSink> {
         Arc::new(ProxyRecorder::new(
             Arc::clone(&self.store),
             Arc::clone(&self.plugins),
+            source,
         ))
     }
 

@@ -86,6 +86,7 @@ fn main() {
             agent::decide_plan,
             agent::hypotheses,
             agent::promote_hypothesis,
+            jobs::browse,
             findings::findings,
             findings::mark_finding,
             findings::scan_history,

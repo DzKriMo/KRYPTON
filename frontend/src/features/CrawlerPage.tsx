@@ -25,6 +25,30 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
   const [results, setResults] = useState<JobResult[]>([]);
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  const browse = async () => {
+    setBrowsing(true);
+    setNote("A headless browser is opening the pages; this takes a moment per page.");
+    try {
+      const r = await api.browse(lines(seeds), depth, limits.max_requests, role);
+      const blocked = Object.entries(r.blocked_hosts)
+        .map(([host, n]) => `${host} (${n})`)
+        .join(", ");
+      setNote(
+        `Opened ${r.pages} pages; ${r.requests} requests recorded, ${r.links_found} links found.` +
+          (blocked ? ` Blocked as out of scope: ${blocked}.` : "") +
+          (r.https_recorded ? "" : " HTTPS was not recorded: create a CA to decrypt it."),
+      );
+      setError(null);
+    } catch (e) {
+      setNote(null);
+      setError(errorText(e));
+    } finally {
+      setBrowsing(false);
+    }
+  };
 
   const loadJobs = useCallback(() => {
     api.jobs().then(
@@ -188,7 +212,16 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
           <button onClick={() => void start()} disabled={lines(seeds).length === 0}>
             Start crawl
           </button>
+          <button
+            className="subtle"
+            onClick={() => void browse()}
+            disabled={lines(seeds).length === 0 || browsing}
+            title="Open the pages in a headless Chrome or Edge, for links and API calls made by scripts"
+          >
+            {browsing ? "Browsing..." : "Crawl with a browser"}
+          </button>
         </div>
+        {note && <div className="banner">{note}</div>}
       </div>
 
       <div className="pane">

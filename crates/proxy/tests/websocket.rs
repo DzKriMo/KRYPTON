@@ -422,7 +422,16 @@ async fn messages_can_be_held_edited_and_dropped() {
     assert_eq!(got.last().map(String::as_str), Some("text:second"));
     assert!(!got.contains(&"text:HELLO".to_string()));
 
-    let recorded = sink.messages(3).await;
+    // Messages are recorded after they are written, so wait for the
+    // three text messages rather than for any three.
+    let mut recorded = Vec::new();
+    for _ in 0..500 {
+        recorded = sink.messages.lock().expect("lock").clone();
+        if recorded.iter().filter(|m| m.opcode == 1).count() >= 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let texts: Vec<_> = recorded
         .iter()
         .filter(|m| m.opcode == 1)

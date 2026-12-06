@@ -642,6 +642,15 @@ export const api = {
   installPlugin: (dir: string, grant: string[]) => invoke<PluginInfo>("install_plugin", { dir, grant }),
   setPluginEnabled: (id: string, enabled: boolean) => invoke<void>("set_plugin_enabled", { id, enabled }),
   removePlugin: (id: string) => invoke<void>("remove_plugin", { id }),
+  browse: (seeds: string[], depth: number, maxRequests: number, role: string | null) =>
+    invoke<{
+      pages: number;
+      requests: number;
+      blocked: number;
+      blocked_hosts: Record<string, number>;
+      links_found: number;
+      https_recorded: boolean;
+    }>("browse", { seeds, depth, maxRequests, role }),
   testPlans: () => invoke<PlanView[]>("test_plans"),
   decidePlan: (planId: string, approve: boolean) => invoke<PlanView>("decide_plan", { planId, approve }),
   hypotheses: () => invoke<Hypothesis[]>("hypotheses"),

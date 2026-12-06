@@ -16,11 +16,16 @@ use crate::sitemap::{self, ExchangeView};
 pub struct ProxyRecorder {
     store: Arc<Store>,
     plugins: Arc<PluginHost>,
+    source: Source,
 }
 
 impl ProxyRecorder {
-    pub(crate) fn new(store: Arc<Store>, plugins: Arc<PluginHost>) -> Self {
-        Self { store, plugins }
+    pub(crate) fn new(store: Arc<Store>, plugins: Arc<PluginHost>, source: Source) -> Self {
+        Self {
+            store,
+            plugins,
+            source,
+        }
     }
 
     fn store_exchange(&self, ex: CapturedExchange) -> Result<ExchangeRecord, StoreError> {
@@ -56,7 +61,7 @@ impl ProxyRecorder {
 
         let record = ExchangeRecord {
             id: ExchangeId::from_uuid(ex.id),
-            source: Source::Proxy,
+            source: self.source,
             method: ex.method,
             url: ex.target,
             host: ex.host,

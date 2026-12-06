@@ -7,6 +7,12 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Crawling with a headless browser (ADR 0027): `krypton browse` and
+  "Crawl with a browser" on the desktop Crawler page open pages in a
+  local Chrome or Edge through a KRYPTON proxy, so links and API calls
+  made by scripts are recorded. Every request the pages make is checked
+  against scope and a budget before it leaves the browser.
+
 - WebAssembly plugins (ADR 0026): passive checks as modules that import
   nothing, run in a fresh sandboxed instance per exchange with fuel and
   memory limits, and see only what a person granted at install

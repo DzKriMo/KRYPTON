@@ -101,6 +101,10 @@ enum Command {
     /// Follow links, forms, scripts and API documents from in-scope URLs
     /// as a job. What it finds lands in history and the site map.
     Crawl(CrawlArgs),
+    /// Crawl with a headless Chrome or Edge, for pages that build their
+    /// links and API calls in JavaScript. Requests go through a KRYPTON
+    /// proxy and are recorded; out-of-scope ones are blocked.
+    Browse(BrowseArgs),
     /// Send captured requests again as other roles and with no
     /// credentials, and compare what each gets back.
     #[command(subcommand)]
@@ -892,6 +896,31 @@ enum HistoryCommand {
     },
 }
 
+#[derive(Args)]
+struct BrowseArgs {
+    /// A URL to start from. Repeatable. Each must be in scope.
+    #[arg(long, required = true)]
+    seed: Vec<String>,
+    /// How many links away from a seed to go.
+    #[arg(long, default_value_t = 3)]
+    depth: u32,
+    /// Most pages to open.
+    #[arg(long, default_value_t = 50)]
+    max_pages: u32,
+    /// Most requests the pages may make, together.
+    #[arg(long, default_value_t = 2000)]
+    max_requests: u64,
+    /// Milliseconds to wait after each page loads for its scripts.
+    #[arg(long, default_value_t = 1500)]
+    wait_ms: u64,
+    /// Browse as this role, with its headers and session.
+    #[arg(long)]
+    role: Option<String>,
+    /// The browser to run. Defaults to Chrome or Edge, or $KRYPTON_BROWSER.
+    #[arg(long)]
+    browser: Option<PathBuf>,
+}
+
 #[derive(Subcommand)]
 enum PluginsCommand {
     /// List installed plugins.
@@ -1130,6 +1159,7 @@ fn main() -> anyhow::Result<()> {
         Command::Send(args) => commands::send(&cli.project, args),
         Command::Intruder(args) => jobs::intruder(&cli.project, args),
         Command::Crawl(args) => jobs::crawl(&cli.project, args),
+        Command::Browse(args) => jobs::browse(&cli.project, args),
         Command::Roles(cmd) => roles::run(&cli.project, cmd),
         Command::Findings(cmd) => findings::run(&cli.project, cmd),
         Command::Scan(args) => jobs::scan(&cli.project, args),
