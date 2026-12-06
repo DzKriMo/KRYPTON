@@ -5,6 +5,10 @@ All notable changes are recorded here. The format follows
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-06
+
+First release.
+
 ### Added
 
 - Release workflow: tagging a version builds CLI archives and desktop
