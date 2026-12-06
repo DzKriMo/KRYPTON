@@ -51,7 +51,8 @@ Goal: a manual engagement without needing another proxy.
       ([ADR 0009](docs/decisions/0009-inspector.md))
 - [x] Decoder and Comparer
       ([ADR 0010](docs/decisions/0010-decoder-and-comparer.md))
-- [ ] Match-and-replace rules, upstream proxy, proxy authentication
+- [x] Match-and-replace rules, upstream proxy, proxy authentication
+      ([ADR 0011](docs/decisions/0011-rewrite-upstream-and-auth.md))
 - [ ] Installers, signed releases and updates
 
 ## Phase B: attack tooling

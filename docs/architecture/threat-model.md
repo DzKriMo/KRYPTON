@@ -18,7 +18,9 @@ defend against and where. It will grow with the code.
 | ------ | ---------------- |
 | Malformed or hostile HTTP messages crash or confuse the proxy | Head size limit, header count limit, strict framing rules, idle timeouts, no `unsafe` code; property tests and cargo-fuzz targets for the parsers, framing and chunked relay |
 | Request smuggling through the proxy | Ambiguous framing is refused before forwarding; bodies are relayed by the same framing the proxy parsed |
-| Proxy exposed to the network | Binds to loopback by default; other addresses need `--allow-remote` |
+| Proxy exposed to the network | Binds to loopback by default; other addresses need `--allow-remote` and, unless `--no-auth` is given, a username and password checked in constant time; the desktop app only listens on loopback |
+| Listener or upstream credentials leaking | The listener's `Proxy-Authorization` header is removed before forwarding and recording; the upstream password is never logged or shown again |
+| Match-and-replace rules changing traffic unexpectedly | Rules apply in scope by default, every change to rules is audited, MCP clients cannot change them, and exchanges keep both versions with the rules that applied |
 | Memory exhaustion from large bodies | Bodies are streamed; only the first `max_capture_bytes` of each message is kept |
 | Scope bypass with encodings, dot segments, alternate IP forms or redirects | WHATWG URL parsing, conservative handling of ambiguous paths, redirects judged by destination; covered by tests |
 | Secrets in project variables leaking | Variable values are never written to the audit log or exposed through MCP; MCP sends never expand variables; values are stored in the project database, like captured traffic |

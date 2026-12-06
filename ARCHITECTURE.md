@@ -135,6 +135,17 @@ Inside an intercepted `CONNECT` tunnel, the proxy looks at the client's
 first byte. TLS goes down the HTTPS path; anything else is read as plain
 HTTP, which is how browsers send `ws://` through a proxy.
 
+## Match and replace, upstream and login
+
+The proxy asks a `Rewriter` what the rules for each URL need: nothing, the
+head, or the head and the whole body. It buffers only as much as needed,
+joins chunked bodies, applies the rules and records both versions; the
+application implements the `Rewriter` from the project's stored rules and
+scope. Every outgoing connection, from the proxy, the Repeater or MCP,
+goes through `proxy::upstream` when an upstream proxy is set. The
+listener checks Basic credentials before anything else and removes them
+from the request (ADR 0011).
+
 ## Data flow for one proxied request
 
 1. The proxy reads the request head and checks framing. Ambiguous framing

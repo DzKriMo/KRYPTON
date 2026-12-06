@@ -7,6 +7,17 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Match-and-replace rules for proxied requests and responses: set or
+  remove headers, replace text or regular expressions in heads and
+  bodies, in scope by default. Exchanges keep the original request and
+  response and list the rules that applied (`krypton rules`, desktop
+  Match and replace page). Project schema version 7.
+- Upstream proxies: HTTP (CONNECT) and SOCKS5 with optional credentials,
+  used by the proxy, the Repeater and MCP sends (`krypton settings
+  upstream`, `krypton proxy --upstream`, desktop Proxy page).
+- Basic authentication on the proxy listener (`krypton proxy --auth`,
+  desktop Proxy page). A listener reachable from other machines now
+  requires credentials unless `--no-auth` is given.
 - Decoder: chained URL, Base64, Base64URL, hex, HTML entity, Unicode
   escape, gzip, deflate and JWT steps that stop on errors and warn about
   lossy or guessed results (`krypton decode`, desktop Decoder page).

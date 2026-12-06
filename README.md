@@ -34,6 +34,11 @@ server and a first desktop app. There is no crawler or scanner yet. See
   against the handshake that opened it, in both directions. The desktop
   app can send your own messages into a live connection. `ws://` through
   `CONNECT`, as browsers do it, is recorded when HTTPS interception is on.
+- **Match and replace.** Project rules that set or remove headers and
+  replace text in heads or bodies of requests and responses as they pass.
+  History keeps both versions and names the rules that applied.
+- **Upstream proxy and login.** Send all traffic through an HTTP or SOCKS5
+  proxy, and require a username and password on the listener.
 - **Intercept.** Hold in-scope requests in the desktop app, edit them, then
   forward or drop them. History keeps both the original and what was sent.
 - **Repeater.** Send a raw request to an in-scope target, or replay a
@@ -88,6 +93,11 @@ curl -x http://127.0.0.1:8081 http://app.local:8080/
 # certificate in a browser profile used only for testing.
 krypton ca init
 krypton proxy --listen 127.0.0.1:8081 --intercept-https
+
+# Optional: rewrite traffic, go through another proxy, require a login.
+krypton rules add --name agent --target request --set-header User-Agent KRYPTON
+krypton settings upstream socks5://127.0.0.1:1080
+krypton proxy --listen 127.0.0.1:8081 --auth alice:s3cret
 
 # Look at what was captured.
 krypton traffic list --in-scope

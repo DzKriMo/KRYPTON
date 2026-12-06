@@ -17,6 +17,7 @@ actor recorded as `desktop`.
 | Repeater | Tabs of raw requests saved in the project, collections, variables, send history and side by side diff |
 | Decoder | Run text through encode and decode steps and see each result |
 | Comparer | Compare two texts as lines, bytes or JSON, with ignore rules |
+| Match and replace | Rules that change proxied requests and responses |
 | Audit log | Everything that changed the project or touched the network |
 
 `Ctrl+1` to `Ctrl+9` switch to the first nine pages. `Ctrl+Enter` sends in Repeater and
@@ -72,6 +73,24 @@ and form values are shown decoded and encoded again when you change them.
 With **Update Content-Length** ticked, body edits correct the length. A
 JSON body is edited as text and applied when it is valid JSON. Token
 signatures are never checked.
+
+## Match and replace
+
+Rules change traffic as it passes through the proxy, in the order listed.
+Each rule applies to requests or responses and sets a header, removes
+one, or replaces text in the head or the body, either literally or with
+a regular expression (`$1` refers to a group). Rules apply to in-scope
+hosts unless you tick **Apply to out-of-scope hosts too**, and can be
+switched off without deleting them.
+
+In Traffic, a changed exchange lists the rules that applied and shows the
+request and response both as they were and as they were sent. Body rules
+skip compressed responses, responses without a length and bodies over
+8 MiB, and say so. While any rule is on, intercepted HTTPS uses HTTP/1.1.
+
+The Proxy page also sets an **upstream proxy** (HTTP or SOCKS5, with an
+optional user and password) for all traffic, and an optional login that
+clients must use to connect to the proxy.
 
 ## Decoder and Comparer
 
