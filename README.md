@@ -39,8 +39,9 @@ server and a first desktop app. There is no crawler or scanner yet. See
   History keeps both versions and names the rules that applied.
 - **Upstream proxy and login.** Send all traffic through an HTTP or SOCKS5
   proxy, and require a username and password on the listener.
-- **Intercept.** Hold in-scope requests in the desktop app, edit them, then
-  forward or drop them. History keeps both the original and what was sent.
+- **Intercept.** Hold in-scope requests, and optionally their responses, in
+  the desktop app, edit them, then forward or drop them. History keeps
+  both the original and what was sent.
 - **Repeater.** Send a raw request to an in-scope target, or replay a
   captured one, from the desktop app, the CLI or through MCP. Replays link
   back to the exchange they came from. In the desktop app, Repeater tabs

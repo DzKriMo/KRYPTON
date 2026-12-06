@@ -7,6 +7,9 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Intercepting responses: with "Responses too" in the hold rules, the
+  response to each held-worthy request is held as well and can be edited,
+  forwarded or dropped. History keeps the server's original response.
 - Match-and-replace rules for proxied requests and responses: set or
   remove headers, replace text or regular expressions in heads and
   bodies, in scope by default. Exchanges keep the original request and
