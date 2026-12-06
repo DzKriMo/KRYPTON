@@ -7,6 +7,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Assessments as code (ADR 0023): a TOML file with scope, roles, a
+  crawl, requests, a scan and fail rules runs headless with
+  `krypton assess run`, compares its findings with an earlier run, and
+  exits 1 when new findings reach the fail level. Results are JSON
+  (`krypton-assessment/1`) with a Markdown summary for CI pages. See
+  `docs/assessments.md`.
+
 - Reports and project export (ADR 0022): `krypton report` writes
   findings as Markdown, a self-contained HTML page or JSON
   (`krypton-report/1`), optionally with the evidence requests and

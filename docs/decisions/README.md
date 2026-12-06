@@ -28,3 +28,4 @@ changes, add a new record that supersedes the old one.
 | [0020](0020-out-of-band-callbacks.md) | Out-of-band callbacks | Accepted |
 | [0021](0021-agent-workflow.md) | Agent workflow over MCP | Accepted |
 | [0022](0022-reports-and-export.md) | Reports and project export, redacted | Accepted |
+| [0023](0023-assessments-as-code.md) | Assessments as code | Accepted |

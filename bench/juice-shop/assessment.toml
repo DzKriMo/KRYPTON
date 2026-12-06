@@ -1,0 +1,34 @@
+# Juice Shop as an assessment file: `krypton assess run` runs it headless.
+# Start the target first, as bench/juice-shop/env.sh does.
+name = "juice-shop"
+roles = ["role.json"]
+
+[scope]
+include = [{ ip = "127.0.0.1", port = 13000 }]
+
+
+[crawl]
+seeds = ["http://127.0.0.1:13000/"]
+depth = 2
+role = "user"
+
+[[requests]]
+target = "http://127.0.0.1:13000"
+files = ["requests"]
+role = "user"
+
+[scan]
+include_unsafe = true
+role = "user"
+
+[limits]
+requests_per_second = 20
+concurrency = 4
+max_requests = 5000
+
+[fail]
+on = "high"
+confidence = "firm"
+ignore = [
+  { check = "jwt-without-expiry", reason = "Juice Shop tokens are meant to be weak" },
+]

@@ -89,7 +89,8 @@ Goal: a manual engagement without needing another proxy.
 - [x] Agent workflow over MCP: surface summary, approved test plans with
       budgets, safe actions, labelled hypotheses
       ([ADR 0021](docs/decisions/0021-agent-workflow.md))
-- [ ] Assessments as code, run headless in CI with finding diffs
+- [x] Assessments as code, run headless in CI with finding diffs
+      ([ADR 0023](docs/decisions/0023-assessments-as-code.md))
 - [ ] Shared projects for teams
 - [ ] WASM plugins with declared permissions
 - [x] Reports in Markdown, HTML and JSON with redaction

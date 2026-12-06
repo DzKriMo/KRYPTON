@@ -1,6 +1,7 @@
 //! `krypton`: command line client for KRYPTON projects.
 
 mod agent;
+mod assess;
 mod commands;
 mod findings;
 mod jobs;
@@ -120,6 +121,11 @@ enum Command {
     /// you have checked into findings.
     #[command(subcommand)]
     Hypotheses(HypothesesCommand),
+    /// Run an assessment file headless, as in CI, and compare its findings
+    /// with an earlier run. Exits 0 if it passed, 1 if new findings fail
+    /// it, 2 if it could not run.
+    #[command(subcommand)]
+    Assess(AssessCommand),
     /// Write a report of findings in Markdown, HTML or JSON. Credentials
     /// and secrets are redacted.
     Report(ReportArgs),
@@ -785,6 +791,29 @@ struct SendArgs {
     reveal: bool,
 }
 
+#[derive(Subcommand)]
+enum AssessCommand {
+    /// Run an assessment file into a new project.
+    Run {
+        file: PathBuf,
+        /// Where to create the project. Defaults to a new folder in the
+        /// system's temporary folder.
+        #[arg(long)]
+        project_dir: Option<PathBuf>,
+        /// The result file of an earlier run, to compare with.
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+        /// Write the result (krypton-assessment/1 JSON) here.
+        #[arg(long, short = 'o')]
+        out: Option<PathBuf>,
+        /// Append a Markdown summary here, such as $GITHUB_STEP_SUMMARY.
+        #[arg(long)]
+        summary: Option<PathBuf>,
+    },
+    /// Compare two result files and print what is new and fixed.
+    Diff { baseline: PathBuf, current: PathBuf },
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum ReportFormat {
     Md,
@@ -1002,6 +1031,10 @@ fn init_logging(default: &str) {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    if let Command::Assess(cmd) = cli.command {
+        init_logging("warn");
+        std::process::exit(assess::run(cmd));
+    }
     let quiet = matches!(cli.command, Command::Mcp(_));
     init_logging(if quiet { "warn" } else { "info" });
 
@@ -1029,6 +1062,7 @@ fn main() -> anyhow::Result<()> {
         Command::Plans(cmd) => agent::plans(&cli.project, cmd),
         Command::Hypotheses(cmd) => agent::hypotheses(&cli.project, cmd),
         Command::Surface { json } => agent::surface(&cli.project, json),
+        Command::Assess(_) => unreachable!("handled above"),
         Command::Report(args) => report::report(&cli.project, args),
         Command::Project(cmd) => report::project(&cli.project, cmd),
         Command::Access(cmd) => jobs::access(&cli.project, cmd),

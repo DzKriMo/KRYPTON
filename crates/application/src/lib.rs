@@ -6,6 +6,7 @@
 
 mod access;
 mod agent;
+mod assessment;
 mod capture;
 mod crawler;
 mod diff;
@@ -28,6 +29,10 @@ mod workspace;
 
 pub use access::{ANONYMOUS, AccessCell, AccessRow, verdict as access_verdict};
 pub use agent::{HostSurface, Lead, NewHypothesis, NewPlan, PlanView, SurfaceSummary};
+pub use assessment::{
+    ASSESSMENT_FORMAT, AssessmentFile, AssessmentResult, FindingDiff, RunOptions, diff_findings,
+    render_summary,
+};
 pub use diff::{
     CompareMode, CompareOptions, Comparison, DiffKind, DiffLine, DiffRow, DiffSide,
     compare_content, diff_lines, diff_text,

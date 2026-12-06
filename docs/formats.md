@@ -43,3 +43,19 @@ Roles, variables, match-and-replace rules, the callback server token,
 test plans, jobs, WebSocket messages and the audit log are never
 exported. `krypton project import EXPORT DEST` creates a new project
 from a folder of this format.
+
+## Assessment results: `krypton-assessment/1`
+
+`krypton assess run -o FILE` writes one JSON object:
+
+| Field | Meaning |
+| ----- | ------- |
+| `format` | Always `krypton-assessment/1` |
+| `name`, `krypton_version` | The assessment and the KRYPTON that ran it |
+| `started_at`, `finished_at` | When |
+| `steps` | Each step (`role`, `crawl`, `requests`, `scan`) with detail, requests sent and errors |
+| `findings` | As in the report format, plus `key` (check, host, place and parameter, joined by `\|`) and `ignored` (the reason, if the file ignores it) |
+| `diff` | `baseline` (name and time of the earlier run, if any), `new` and `unchanged` keys, and `fixed` findings with key, title and severity |
+| `fail_on`, `fail_confidence` | The fail rules used |
+| `failing` | Keys of the new findings that fail the run |
+| `passed` | Whether `failing` is empty |
