@@ -158,7 +158,7 @@ impl Krypton {
         actor: &Actor,
         policy: McpSendPolicy,
     ) -> Result<(), AppError> {
-        if matches!(actor, Actor::Mcp(_)) {
+        if actor.is_agent() {
             self.audit(
                 AuditEvent::now(actor, "settings.mcp_send", AuditOutcome::Denied)
                     .with_detail(format!("attempted to set {policy}")),
@@ -250,7 +250,7 @@ impl Krypton {
             return Err(AppError::NotFound(format!("no Repeater tab with id {tab}")));
         }
         let (target, bytes, used) = if request.use_variables {
-            if matches!(actor, Actor::Mcp(_)) {
+            if actor.is_agent() {
                 return Err(AppError::NotPermitted(
                     "MCP clients cannot use project variables".into(),
                 ));

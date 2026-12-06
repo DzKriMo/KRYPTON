@@ -16,6 +16,7 @@ import { IntruderPage, type IntruderSeed } from "./features/IntruderPage";
 import { CrawlerPage } from "./features/CrawlerPage";
 import { RolesPage } from "./features/RolesPage";
 import { AccessPage } from "./features/AccessPage";
+import { AgentPage } from "./features/AgentPage";
 import { FindingsPage } from "./features/FindingsPage";
 
 type Page =
@@ -31,6 +32,7 @@ type Page =
   | "roles"
   | "access"
   | "findings"
+  | "agent"
   | "decoder"
   | "comparer"
   | "rules"
@@ -49,6 +51,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "roles", label: "Roles" },
   { id: "access", label: "Access control" },
   { id: "findings", label: "Findings" },
+  { id: "agent", label: "Agent" },
   { id: "decoder", label: "Decoder" },
   { id: "comparer", label: "Comparer" },
   { id: "rules", label: "Match and replace" },
@@ -144,6 +147,14 @@ export function App() {
         {page === "access" && <AccessPage />}
         {page === "findings" && (
           <FindingsPage
+            onOpenExchange={(id) => {
+              setTrafficFocus(id);
+              setPage("traffic");
+            }}
+          />
+        )}
+        {page === "agent" && (
+          <AgentPage
             onOpenExchange={(id) => {
               setTrafficFocus(id);
               setPage("traffic");

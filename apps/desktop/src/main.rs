@@ -6,6 +6,7 @@
 // app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent;
 mod commands;
 mod findings;
 mod jobs;
@@ -80,6 +81,11 @@ fn main() {
             repeater::apply_inspector_edit,
             repeater::run_decoder,
             repeater::compare_texts,
+            agent::surface_summary,
+            agent::test_plans,
+            agent::decide_plan,
+            agent::hypotheses,
+            agent::promote_hypothesis,
             findings::findings,
             findings::mark_finding,
             findings::scan_history,

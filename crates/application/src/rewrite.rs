@@ -292,7 +292,7 @@ impl Rewriter for ProjectRewriter {
 
 /// MCP clients cannot change rules: they change what is sent.
 fn refuse_mcp(actor: &Actor) -> Result<(), AppError> {
-    if matches!(actor, Actor::Mcp(_)) {
+    if actor.is_agent() {
         return Err(AppError::NotPermitted(
             "MCP clients cannot change match-and-replace rules".into(),
         ));

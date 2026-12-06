@@ -3,6 +3,7 @@
 //! This crate holds plain data only. It must not depend on storage, the
 //! network, the desktop shell or MCP.
 
+pub mod agent;
 pub mod audit;
 pub mod exchange;
 pub mod findings;
@@ -15,6 +16,9 @@ pub mod roles;
 pub mod sitemap;
 pub mod websocket;
 
+pub use agent::{
+    Hypothesis, HypothesisStatus, PlanBudget, PlanRun, PlanStatus, PlanStep, TestPlan,
+};
 pub use audit::{Actor, AuditEvent, AuditOutcome};
 pub use exchange::{ExchangeRecord, Source, TrafficQuery};
 pub use findings::{

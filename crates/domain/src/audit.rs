@@ -15,6 +15,22 @@ pub enum Actor {
     /// An MCP client, labelled with the name it reported during
     /// initialization (if any).
     Mcp(Option<String>),
+    /// A step of a test plan a person approved, run for the MCP client
+    /// that proposed it (ADR 0021). Only the application creates it,
+    /// after checking the approval and the budget.
+    Plan {
+        plan: uuid::Uuid,
+        client: Option<String>,
+    },
+}
+
+impl Actor {
+    /// An AI client, directly or through a plan it proposed. Agents can
+    /// never do what is kept for people: approving, deciding, changing
+    /// settings, seeing credentials.
+    pub fn is_agent(&self) -> bool {
+        matches!(self, Actor::Mcp(_) | Actor::Plan { .. })
+    }
 }
 
 impl fmt::Display for Actor {
@@ -25,6 +41,10 @@ impl fmt::Display for Actor {
             Actor::Proxy => f.write_str("proxy"),
             Actor::Mcp(None) => f.write_str("mcp"),
             Actor::Mcp(Some(name)) => write!(f, "mcp:{name}"),
+            Actor::Plan { plan, client } => match client {
+                Some(name) => write!(f, "plan:{plan}:mcp:{name}"),
+                None => write!(f, "plan:{plan}:mcp"),
+            },
         }
     }
 }

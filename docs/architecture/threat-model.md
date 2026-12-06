@@ -39,6 +39,9 @@ defend against and where. It will grow with the code.
 | An active scan damaging the application | Scans run as jobs with the engine's limits, in scope only; only GET, HEAD and OPTIONS requests are tested unless a person includes others; probes are harmless markers and arithmetic, never destructive commands; MCP clients cannot start scans |
 | The callback server leaking what targets sent it | Reading records needs the token, compared in constant time; records live in memory only; the server runs on a host the tester controls, not a third-party service; MCP clients cannot read the project's token or poll |
 | Callback probes doing harm | Blind probes only look up a name or fetch a URL on the tester's own server; they run in scans, under the same limits and scope checks |
+| An AI client running scans or crawls nobody asked for | MCP clients can only propose test plans; a plan runs after a person approves it, as the exact steps shown, within its budget and time, one step at a time; agents cannot approve plans, promote hypotheses or mark findings |
+| An approved plan being used for more than it says | Plan jobs run as the plan's own actor, which can send but cannot change settings, roles, variables, rules or scope; the budget counts every request sent by the plan's jobs |
+| An AI client's guess being reported as a finding | Hypotheses are stored apart from findings, labelled unverified, and become findings only when a person promotes them |
 | An AI client starting a large attack | MCP jobs need the project's MCP send policy and are held to 2 per second, 1 at a time and 500 requests |
 | Repeater reaching out-of-scope hosts | The exact destination URL is checked before connecting; refusals are audited and nothing is sent |
 | Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |

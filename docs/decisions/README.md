@@ -26,3 +26,4 @@ changes, add a new record that supersedes the old one.
 | [0018](0018-findings-and-passive-checks.md) | Findings and passive checks | Accepted |
 | [0019](0019-active-checks.md) | Active checks and their confirmation standard | Accepted |
 | [0020](0020-out-of-band-callbacks.md) | Out-of-band callbacks | Accepted |
+| [0021](0021-agent-workflow.md) | Agent workflow over MCP | Accepted |

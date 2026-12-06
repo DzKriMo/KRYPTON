@@ -74,6 +74,10 @@ server and a first desktop app. There is no crawler or scanner yet. See
 - **A published benchmark.** Against Juice Shop, DVWA and crAPI the
   scanner found 13 of 16 known flaws with no false positives; the
   method, scripts and misses are in [bench/](bench/README.md).
+- **An AI client that asks first.** Over MCP, an agent reads a summary
+  of the attack surface, records hypotheses that stay unverified until
+  you promote them, and proposes test plans with a budget that run only
+  after you approve them.
 - **Out-of-band callbacks.** A callback server you run yourself
   (`krypton oast serve`) hears DNS lookups and HTTP requests from the
   target, so scans also confirm blind SSRF and blind command injection.

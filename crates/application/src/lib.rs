@@ -5,6 +5,7 @@
 //! here is enforced for every client.
 
 mod access;
+mod agent;
 mod capture;
 mod crawler;
 mod diff;
@@ -24,6 +25,7 @@ mod websocket;
 mod workspace;
 
 pub use access::{ANONYMOUS, AccessCell, AccessRow, verdict as access_verdict};
+pub use agent::{HostSurface, Lead, NewHypothesis, NewPlan, PlanView, SurfaceSummary};
 pub use diff::{
     CompareMode, CompareOptions, Comparison, DiffKind, DiffLine, DiffRow, DiffSide,
     compare_content, diff_lines, diff_text,

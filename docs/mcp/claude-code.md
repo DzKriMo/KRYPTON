@@ -49,6 +49,18 @@ as a subprocess and talks to it on stdin and stdout.
 | `get_websocket_messages` | Messages of a WebSocket connection, in order, given its handshake exchange |
 | `send_request` | Sends a raw request to an in-scope target and returns the response |
 | `replay_exchange` | Sends a captured request again, unchanged, and returns the response |
+| `get_agent_policy` | What the client may do on its own, what needs a person, and the approved plans with their budgets left |
+| `get_surface_summary` | Endpoints per host, the ones worth a look and why, and counts of findings, hypotheses and plans |
+| `list_findings` | Findings, most severe first, without evidence |
+| `get_finding` | One finding with its evidence and reproduction steps |
+| `run_passive_checks` | Runs the passive checks over in-scope history; sends nothing |
+| `record_hypothesis` | Records something the client suspects, with reasoning and exchanges |
+| `update_hypothesis` | Changes a hypothesis's status, adds evidence or a note |
+| `list_hypotheses` | Every hypothesis |
+| `propose_test_plan` | Proposes jobs (crawl, scan, access test) with a budget, for a person to approve |
+| `list_test_plans` | Every plan with its status, budget used and steps left |
+| `run_plan_step` | Starts one step of an approved plan as a background job |
+| `get_job` | A job's status and progress |
 
 The first eleven tools are read-only. MCP clients cannot read or use
 project variables. MCP clients cannot send WebSocket
@@ -74,6 +86,36 @@ Even then:
 Turn it off again with `krypton settings mcp-send off`. The approval
 dialog in your MCP client is a convenience, not a security boundary;
 these limits are enforced by KRYPTON.
+
+## Test plans and hypotheses
+
+An MCP client cannot crawl, scan or run access tests by itself. It
+proposes a test plan instead: the exact jobs, why, and a budget (how
+many requests, how fast, how long the approval lasts). Nothing is sent
+until a person approves it:
+
+```sh
+krypton plans list
+krypton plans show <plan-id>
+krypton plans approve <plan-id>
+```
+
+or on the desktop Agent page. The client then starts each step with
+`run_plan_step`. Steps run one at a time, each once, and stop when the
+budget is spent; the approval also ends after the plan's hours. The jobs
+run as the plan, so the audit log ties every request to it. Steps run in
+the MCP session and stop if the client disconnects.
+
+Hypotheses are what the client suspects. They are listed apart from
+findings and marked unverified; only a person can make one a finding,
+after checking it:
+
+```sh
+krypton hypotheses list
+krypton hypotheses promote <hypothesis-id> --severity high
+```
+
+See ADR 0021 for the reasoning.
 
 ## Checking what the client did
 

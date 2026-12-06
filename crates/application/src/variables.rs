@@ -94,7 +94,7 @@ impl Krypton {
 /// Variables often hold credentials, so MCP clients cannot see or change
 /// them.
 fn refuse_mcp(actor: &Actor) -> Result<(), AppError> {
-    if matches!(actor, Actor::Mcp(_)) {
+    if actor.is_agent() {
         return Err(AppError::NotPermitted(
             "MCP clients cannot read or change project variables".into(),
         ));

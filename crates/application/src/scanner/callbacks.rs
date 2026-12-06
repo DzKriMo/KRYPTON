@@ -120,7 +120,7 @@ impl Krypton {
 
     /// Saves or removes the callback settings. MCP clients cannot.
     pub fn set_callback_config(&self, actor: &Actor, config: Option<CallbackConfig>) -> Result<()> {
-        if matches!(actor, Actor::Mcp(_)) {
+        if actor.is_agent() {
             return Err(AppError::NotPermitted(
                 "MCP clients cannot change the callback server".into(),
             ));

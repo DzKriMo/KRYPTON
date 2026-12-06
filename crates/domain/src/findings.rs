@@ -50,6 +50,8 @@ pub enum Severity {
     Critical,
 }
 
+pub(crate) use text_enum;
+
 text_enum!(Severity {
     Info => "info",
     Low => "low",

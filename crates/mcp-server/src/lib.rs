@@ -5,12 +5,17 @@
 //! tools. See `docs/decisions/0003-mcp-server.md` for why this is not
 //! built on an SDK yet.
 //!
-//! Most tools are read-only. The two that send traffic only work when a
+//! Most tools are read-only. Agent tools (ADR 0021) let a client record
+//! hypotheses and propose test plans; a plan's steps run only after a
+//! person approves it, within its budget.
+//!
+//! Of the rest, most are read-only. The two that send traffic only work when a
 //! person has allowed MCP sends for the project, are limited per session,
 //! and are scope-checked by the application layer. Every tool call is
 //! written to the project audit log before its result is returned; a call
 //! that cannot be audited fails.
 
+mod agent;
 mod protocol;
 mod sender;
 mod tools;

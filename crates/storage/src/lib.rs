@@ -5,6 +5,7 @@
 //! Keeping bodies out of SQLite keeps the database small and lets large
 //! captures be streamed to disk later without a schema change.
 
+mod agent;
 mod blobs;
 mod callbacks;
 mod findings;

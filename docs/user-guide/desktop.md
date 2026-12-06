@@ -20,6 +20,7 @@ actor recorded as `desktop`.
 | Roles | Users to send as, with headers, a session and a login request |
 | Access control | Send captured requests again as each role and with no credentials, and compare |
 | Findings | What the scanner found, with evidence, and your decision on each |
+| Agent | Test plans and hypotheses from AI clients, for you to approve, reject or promote |
 | Decoder | Run text through encode and decode steps and see each result |
 | Comparer | Compare two texts as lines, bytes or JSON, with ignore rules |
 | Match and replace | Rules that change proxied requests and responses |
@@ -221,6 +222,18 @@ The results show one row per request and a column per role. **same as
 original** (in red) means that role got the response the original user
 got; check whether it should have. **denied** means a 401, a 403 or a
 redirect to a login page.
+
+## Agent
+
+AI clients connected over MCP cannot crawl or scan by themselves. They
+propose **test plans**: the exact jobs, their reason and a budget.
+Select a plan to see every step in full, then **Approve** or **Reject**
+it. An approved plan's steps run when the client starts them, one at a
+time, until the budget is spent or the approval ends.
+
+**Hypotheses** are what a client suspects, marked unverified. Check one
+yourself, with its evidence exchanges, then pick a severity and choose
+**I checked it: make it a finding** to record it as a confirmed finding.
 
 ## Findings
 

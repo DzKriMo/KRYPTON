@@ -265,6 +265,19 @@ const MIGRATIONS: &[&str] = &[
         sent_ms   INTEGER NOT NULL
     );
     "#,
+    // Version 12: test plans and hypotheses from agents (ADR 0021).
+    r#"
+    CREATE TABLE test_plans (
+        id          TEXT    PRIMARY KEY,
+        body        TEXT    NOT NULL,
+        created_ms  INTEGER NOT NULL
+    );
+    CREATE TABLE hypotheses (
+        id          TEXT    PRIMARY KEY,
+        body        TEXT    NOT NULL,
+        created_ms  INTEGER NOT NULL
+    );
+    "#,
 ];
 
 /// The schema version this build writes.

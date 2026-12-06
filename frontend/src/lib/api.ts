@@ -152,6 +152,43 @@ export interface Finding {
   last_seen: string;
 }
 
+/** A test plan an AI client proposed (ADR 0021). */
+export interface PlanView {
+  id: string;
+  title: string;
+  rationale: string;
+  steps: ({ kind: "crawl" | "scan" | "access"; spec: Record<string, unknown> })[];
+  budget: { max_requests: number; requests_per_second: number; concurrency: number; hours: number };
+  status: "proposed" | "approved" | "rejected";
+  proposed_by: string;
+  proposed_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  expires_at: string | null;
+  runs: { step: number; job: string }[];
+  used_requests: number;
+  remaining_requests: number;
+  expired: boolean;
+  pending_steps: number[];
+}
+
+/** Something an AI client suspects; not a finding until a person promotes it. */
+export interface Hypothesis {
+  id: string;
+  title: string;
+  class: string;
+  host: string;
+  location: string;
+  reasoning: string;
+  status: "open" | "testing" | "supported" | "refuted" | "promoted";
+  evidence: string[];
+  notes: string[];
+  author: string;
+  created_at: string;
+  updated_at: string;
+  finding: string | null;
+}
+
 export interface AccessSpec {
   exchanges: string[];
   roles: string[];
@@ -552,6 +589,11 @@ export const api = {
   findings: (minSeverity: string, status: string, host: string) =>
     invoke<Finding[]>("findings", { minSeverity, status, host }),
   markFinding: (id: string, status: FindingStatus) => invoke<Finding>("mark_finding", { id, status }),
+  testPlans: () => invoke<PlanView[]>("test_plans"),
+  decidePlan: (planId: string, approve: boolean) => invoke<PlanView>("decide_plan", { planId, approve }),
+  hypotheses: () => invoke<Hypothesis[]>("hypotheses"),
+  promoteHypothesis: (hypothesisId: string, severity: Severity) =>
+    invoke<Finding>("promote_hypothesis", { hypothesisId, severity }),
   scanHistory: () => invoke<{ exchanges: number; new_findings: number }>("scan_history"),
   callbackSettings: () => invoke<CallbackSettings | null>("callback_settings"),
   setCallbackSettings: (

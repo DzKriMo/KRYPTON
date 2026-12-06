@@ -7,6 +7,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Agent workflow over MCP (ADR 0021): a surface summary of what is in
+  scope and worth a look; hypotheses an AI client records, kept apart
+  from findings until a person promotes them; and test plans (crawls,
+  scans, access tests with a budget) that run only after a person
+  approves them (`krypton plans`, `krypton hypotheses`,
+  `krypton surface`, desktop Agent page). Project schema version 12.
+
 - A scanner benchmark against Juice Shop, DVWA and crAPI, with its
   method, scripts and results (`bench/`). KRYPTON found 13 of the 16
   known flaws in its check classes, with no false positives.

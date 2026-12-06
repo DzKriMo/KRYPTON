@@ -41,17 +41,17 @@ pub const BLIND: &[&str] = &["ssrf", "command-injection-blind"];
 /// Where the redirect probe points. `.invalid` never resolves.
 const REDIRECT_HOST: &str = "krypton-redirect.invalid";
 
-static REDIRECT_PARAM: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static REDIRECT_PARAM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)url|redirect|next|return|goto|dest|continue|target|callback|forward")
         .expect("pattern")
 });
-static URL_PARAM: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static URL_PARAM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)url|uri|link|src|source|dest|redirect|callback|webhook|feed|host|site|domain|image|img|proxy|fetch|load|endpoint|server",
     )
     .expect("pattern")
 });
-static FILE_PARAM: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static FILE_PARAM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)file|path|page|template|doc|include|folder|dir|download|load")
         .expect("pattern")
 });

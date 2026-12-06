@@ -1,5 +1,6 @@
 //! `krypton`: command line client for KRYPTON projects.
 
+mod agent;
 mod commands;
 mod findings;
 mod jobs;
@@ -111,6 +112,19 @@ enum Command {
     /// at one, and poll it.
     #[command(subcommand)]
     Oast(OastCommand),
+    /// Test plans proposed by AI clients: review, approve or reject them.
+    #[command(subcommand)]
+    Plans(PlansCommand),
+    /// Hypotheses recorded by AI clients: review them and make the ones
+    /// you have checked into findings.
+    #[command(subcommand)]
+    Hypotheses(HypothesesCommand),
+    /// What has been captured in scope, and the endpoints worth a look.
+    Surface {
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Roles to send requests as: headers, a session and a login request.
     #[command(subcommand)]
     Roles(RolesCommand),
@@ -765,6 +779,39 @@ struct SendArgs {
 }
 
 #[derive(Subcommand)]
+enum PlansCommand {
+    /// List plans, newest first.
+    List,
+    /// Show a plan with every step in full, so you know what you approve.
+    Show {
+        id: String,
+    },
+    /// Allow the plan's steps to run, within its budget, until it expires.
+    Approve {
+        id: String,
+    },
+    Reject {
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum HypothesesCommand {
+    /// List hypotheses, newest first.
+    List,
+    Show {
+        id: String,
+    },
+    /// Make a hypothesis you have checked a confirmed finding.
+    Promote {
+        id: String,
+        /// info, low, medium, high or critical.
+        #[arg(long)]
+        severity: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum OastCommand {
     /// Run a callback server. It needs no project. Records are kept in
     /// memory until it stops.
@@ -912,6 +959,9 @@ fn main() -> anyhow::Result<()> {
         Command::Findings(cmd) => findings::run(&cli.project, cmd),
         Command::Scan(args) => jobs::scan(&cli.project, args),
         Command::Oast(cmd) => oast::run(&cli.project, cmd),
+        Command::Plans(cmd) => agent::plans(&cli.project, cmd),
+        Command::Hypotheses(cmd) => agent::hypotheses(&cli.project, cmd),
+        Command::Surface { json } => agent::surface(&cli.project, json),
         Command::Access(cmd) => jobs::access(&cli.project, cmd),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),

@@ -1,7 +1,7 @@
 //! The scanner (ADR 0018). Passive checks read in-scope traffic as it is
 //! recorded; what they see is merged into findings.
 
-mod active;
+pub(crate) mod active;
 mod callbacks;
 mod passive;
 
@@ -64,7 +64,7 @@ impl Krypton {
 
     /// Records what a person decided about a finding. MCP clients cannot.
     pub fn mark_finding(&self, actor: &Actor, id: Uuid, status: FindingStatus) -> Result<Finding> {
-        if matches!(actor, Actor::Mcp(_)) {
+        if actor.is_agent() {
             return Err(AppError::NotPermitted(
                 "only a person can decide what a finding is".into(),
             ));

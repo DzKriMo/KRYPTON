@@ -147,13 +147,35 @@ fn tools_are_listed_with_schemas() {
             "compare_exchanges",
             "get_websocket_messages",
             "send_request",
-            "replay_exchange"
+            "replay_exchange",
+            "get_agent_policy",
+            "get_surface_summary",
+            "list_findings",
+            "get_finding",
+            "run_passive_checks",
+            "record_hypothesis",
+            "update_hypothesis",
+            "list_hypotheses",
+            "propose_test_plan",
+            "list_test_plans",
+            "run_plan_step",
+            "get_job"
         ]
     );
     for tool in tools {
         assert_eq!(tool["inputSchema"]["type"], "object");
-        let sends = tool["name"] == "send_request" || tool["name"] == "replay_exchange";
-        assert_eq!(tool["annotations"]["readOnlyHint"], !sends);
+        let name = tool["name"].as_str().expect("name");
+        let sends = matches!(name, "send_request" | "replay_exchange" | "run_plan_step");
+        let records = matches!(
+            name,
+            "run_passive_checks" | "record_hypothesis" | "update_hypothesis" | "propose_test_plan"
+        );
+        assert_eq!(
+            tool["annotations"]["readOnlyHint"],
+            !sends && !records,
+            "{name}"
+        );
+        assert_eq!(tool["annotations"]["openWorldHint"], sends, "{name}");
     }
 }
 
@@ -635,4 +657,93 @@ fn exchanges_can_be_compared_with_secrets_redacted() {
         json!({ "left_exchange_id": ids[0], "right_exchange_id": ids[1] }),
     );
     assert_eq!(missing["isError"], true, "these exchanges have no response");
+}
+
+#[test]
+fn an_agent_proposes_and_a_person_approves() {
+    let (_dir, app, mut server) = setup();
+    app.add_scope_rule(
+        &Actor::Cli,
+        ScopeRule::include(HostMatcher::exact("shop.test").expect("host")),
+    )
+    .expect("rule");
+
+    let policy = call(&mut server, "get_agent_policy", json!({}));
+    let policy = &policy["structuredContent"];
+    assert_eq!(policy["single_sends"], "off");
+    assert_eq!(policy["approved_plans"], json!([]));
+
+    let summary = call(&mut server, "get_surface_summary", json!({}));
+    assert_eq!(summary["isError"], false);
+
+    let proposed = call(
+        &mut server,
+        "propose_test_plan",
+        json!({
+            "title": "Crawl the shop",
+            "rationale": "Only the cart is known so far.",
+            "steps": [{ "kind": "crawl", "spec": { "seeds": ["http://shop.test/"], "max_depth": 2 } }],
+            "budget": { "max_requests": 50, "requests_per_second": 2, "concurrency": 1, "hours": 1 }
+        }),
+    );
+    assert_eq!(proposed["isError"], false, "{proposed}");
+    let id = proposed["structuredContent"]["id"]
+        .as_str()
+        .expect("plan id")
+        .to_string();
+    assert_eq!(proposed["structuredContent"]["status"], "proposed");
+
+    // Out-of-scope seeds are refused before anyone is asked.
+    let outside = call(
+        &mut server,
+        "propose_test_plan",
+        json!({
+            "title": "Crawl elsewhere",
+            "rationale": "x",
+            "steps": [{ "kind": "crawl", "spec": { "seeds": ["http://other.test/"] } }],
+            "budget": { "max_requests": 5, "requests_per_second": 1, "concurrency": 1, "hours": 1 }
+        }),
+    );
+    assert_eq!(outside["isError"], true);
+
+    let early = call(
+        &mut server,
+        "run_plan_step",
+        json!({ "plan_id": id, "step": 0 }),
+    );
+    assert_eq!(early["isError"], true);
+    assert!(
+        early["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .contains("not approved")
+    );
+
+    let hypothesis = call(
+        &mut server,
+        "record_hypothesis",
+        json!({
+            "title": "Cart ids are guessable",
+            "class": "idor",
+            "host": "shop.test",
+            "location": "GET /cart",
+            "reasoning": "The cart has no id but the session may be shared."
+        }),
+    );
+    assert_eq!(hypothesis["isError"], false);
+    let promoted = call(
+        &mut server,
+        "update_hypothesis",
+        json!({ "hypothesis_id": hypothesis["structuredContent"]["id"], "status": "promoted" }),
+    );
+    assert_eq!(promoted["isError"], true, "the enum has no promoted");
+
+    let log = app.audit_log(50, 0).expect("audit");
+    assert!(log.iter().any(|e| e.action == "mcp.propose_test_plan"));
+    assert!(log.iter().any(|e| e.action == "plan.propose"));
+    assert!(
+        log.iter()
+            .any(|e| e.action == "plan.run_step"
+                && e.outcome == krypton_domain::AuditOutcome::Denied)
+    );
 }

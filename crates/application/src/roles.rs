@@ -21,6 +21,17 @@ use crate::variables::expand;
 
 type Result<T> = std::result::Result<T, AppError>;
 
+/// For what only a person may do with roles: see their values or change
+/// them. A plan a person approved may still send as a role.
+fn refuse_agent(actor: &Actor) -> Result<()> {
+    if actor.is_agent() {
+        return Err(AppError::NotPermitted(
+            "MCP clients cannot see or change roles, which hold credentials".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn refuse_mcp(actor: &Actor) -> Result<()> {
     if matches!(actor, Actor::Mcp(_)) {
         return Err(AppError::NotPermitted(
@@ -239,6 +250,7 @@ impl Krypton {
     /// The role with its session, for showing cookie and token values to
     /// a person. Audited.
     pub fn reveal_role(&self, actor: &Actor, name: &str) -> Result<Role> {
+        refuse_agent(actor)?;
         let role = self.role(actor, name)?;
         self.audit(
             AuditEvent::now(actor, "role.reveal", AuditOutcome::Allowed)
@@ -249,7 +261,7 @@ impl Krypton {
 
     /// Adds a role or changes its definition. Audited by name only.
     pub fn save_role(&self, actor: &Actor, mut definition: RoleDefinition) -> Result<Role> {
-        refuse_mcp(actor)?;
+        refuse_agent(actor)?;
         definition.name = definition.name.trim().to_string();
         check(&definition)?;
         self.store().save_role(&definition)?;
@@ -261,7 +273,7 @@ impl Krypton {
     }
 
     pub fn remove_role(&self, actor: &Actor, name: &str) -> Result<()> {
-        refuse_mcp(actor)?;
+        refuse_agent(actor)?;
         if !self.store().remove_role(name)? {
             return Err(AppError::NotFound(format!("no role called `{name}`")));
         }
@@ -273,6 +285,7 @@ impl Krypton {
 
     /// Forgets a role's cookies and values, so the next send logs in.
     pub fn clear_role_session(&self, actor: &Actor, name: &str) -> Result<Role> {
+        refuse_agent(actor)?;
         let mut role = self.role(actor, name)?;
         role.state = RoleState {
             generation: role.state.generation,
@@ -293,6 +306,7 @@ impl Krypton {
         name: &str,
         options: &ClientOptions,
     ) -> Result<Role> {
+        refuse_agent(actor)?;
         let role = self.role(actor, name)?;
         self.log_in(actor, role, options, None).await
     }
