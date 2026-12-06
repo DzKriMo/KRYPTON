@@ -6,12 +6,16 @@ export function ProxyPage() {
   const [listen, setListen] = useState("127.0.0.1:8080");
   const [interceptHttps, setInterceptHttps] = useState(false);
   const [outOfScope, setOutOfScope] = useState(false);
+  const [auth, setAuth] = useState("");
+  const [upstream, setUpstream] = useState("");
+  const [savedUpstream, setSavedUpstream] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () => api.proxyStatus().then(setStatus, (e) => setError(errorText(e)));
   useEffect(() => {
     void refresh();
+    api.upstreamProxy().then(setSavedUpstream, (e) => setError(errorText(e)));
   }, []);
 
   const act = async (action: () => Promise<ProxyStatus>) => {
@@ -28,7 +32,9 @@ export function ProxyPage() {
 
   const start = (e: FormEvent) => {
     e.preventDefault();
-    void act(() => api.startProxy(listen, interceptHttps, interceptHttps && outOfScope));
+    void act(() =>
+      api.startProxy(listen, interceptHttps, interceptHttps && outOfScope, auth.trim() || null),
+    );
   };
 
   const createCa = async () => {
@@ -90,6 +96,17 @@ export function ProxyPage() {
               Also decrypt hosts that are out of scope
             </label>
           )}
+          <label>
+            Require a login (optional)
+            <input
+              value={auth}
+              onChange={(e) => setAuth(e.target.value)}
+              placeholder="user:password"
+              type="password"
+              spellCheck={false}
+              className="mono"
+            />
+          </label>
           <div className="row">
             <button type="submit" disabled={busy}>
               Start proxy
@@ -97,6 +114,41 @@ export function ProxyPage() {
           </div>
         </form>
       )}
+
+      <h3>Upstream proxy</h3>
+      <form
+        className="card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          api.setUpstreamProxy(upstream).then(
+            (saved) => {
+              setSavedUpstream(saved);
+              setUpstream("");
+              setError(null);
+            },
+            (err) => setError(errorText(err)),
+          );
+        }}
+      >
+        <p className="small">
+          {savedUpstream
+            ? `Traffic goes through ${savedUpstream}.`
+            : "Traffic goes directly to servers."}{" "}
+          <span className="muted">
+            Applies to Repeater sends at once and to the proxy the next time it starts.
+          </span>
+        </p>
+        <div className="row">
+          <input
+            className="mono grow"
+            value={upstream}
+            onChange={(e) => setUpstream(e.target.value)}
+            placeholder="socks5://user:pass@127.0.0.1:1080 or http://host:8080"
+            spellCheck={false}
+          />
+          <button type="submit">{upstream.trim() ? "Save" : "Clear"}</button>
+        </div>
+      </form>
 
       <h3>HTTPS certificate authority</h3>
       <div className="card">

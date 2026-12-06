@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use krypton_application::{
     HoldRules, InterceptMode, Krypton, McpSendPolicy, MessagePart, Overview, Redaction,
-    SendRequest, SiteMapQuery, default_client_options,
+    SendRequest, SiteMapQuery,
 };
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery};
 use krypton_http_model::crlf_head;
-use krypton_proxy::{Interceptor, Proxy, ProxyConfig};
+use krypton_proxy::{Interceptor, Proxy, ProxyConfig, ProxyCredentials};
 use krypton_scope::{Decision, HostMatcher, PathPrefix, RuleAction, Scheme, ScopeRule};
 use krypton_tls::{CA_CERT_FILE, CertificateAuthority, default_ca_dir};
 use tauri::State;
@@ -124,6 +124,8 @@ pub(crate) fn detail(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<Exch
         request: load(MessagePart::Request)?,
         original_request: load(MessagePart::OriginalRequest)?,
         response: load(MessagePart::Response)?,
+        original_response: load(MessagePart::OriginalResponse)?,
+        rewrites: record.rewrites.clone(),
     })
 }
 
@@ -312,7 +314,7 @@ pub async fn send_request(
     let tab = tab
         .map(|t| uuid::Uuid::parse_str(&t).map_err(|_| format!("`{t}` is not a valid tab id")))
         .transpose()?;
-    let options = default_client_options().map_err(text)?;
+    let options = app.client_options().map_err(text)?;
     let record = app
         .send_request(
             &ACTOR,
@@ -332,7 +334,7 @@ pub async fn send_request(
 #[tauri::command]
 pub async fn replay(id: String, state: State<'_, AppState>) -> Result<ExchangeDetail> {
     let app = state.app()?;
-    let options = default_client_options().map_err(text)?;
+    let options = app.client_options().map_err(text)?;
     let record = app
         .replay(&ACTOR, parse_id(&id)?, &options)
         .await
@@ -399,6 +401,7 @@ pub async fn start_proxy(
     listen: String,
     intercept_https: bool,
     intercept_out_of_scope: bool,
+    auth: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ProxyStatus> {
     let app = state.app()?;
@@ -420,14 +423,24 @@ pub async fn start_proxy(
             return Err("The proxy is already running.".into());
         }
 
+        let auth = auth
+            .as_deref()
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .map(str::parse::<ProxyCredentials>)
+            .transpose()?;
+        let upstream = app.upstream_proxy().map_err(text)?;
         let config = ProxyConfig {
             listen: address,
+            upstream: upstream.clone(),
+            auth: auth.clone(),
             ..ProxyConfig::default()
         };
         let mut proxy = Proxy::bind(config, app.capture_sink())
             .await
             .map_err(|e| format!("Could not listen on {address}: {e}"))?
-            .with_holds(state.intercept()?.controller());
+            .with_holds(state.intercept()?.controller())
+            .with_rewriter(app.rewriter());
         let mut intercept = None;
         if intercept_https {
             let ca = CertificateAuthority::load(&ca_dir()?).map_err(text)?;
@@ -442,13 +455,19 @@ pub async fn start_proxy(
             intercept = Some(fingerprint);
         }
         let bound = proxy.local_addr().map_err(text)?;
-        let detail = match &intercept {
+        let mut detail = match &intercept {
             None => "HTTPS tunnelled without inspection".to_string(),
             Some(fp) if intercept_out_of_scope => {
                 format!("HTTPS decrypted for all hosts with CA {fp}")
             }
             Some(fp) => format!("HTTPS decrypted for in-scope hosts with CA {fp}"),
         };
+        if let Some(upstream) = &upstream {
+            detail.push_str(&format!("; through {upstream}"));
+        }
+        if let Some(auth) = &auth {
+            detail.push_str(&format!("; clients log in as {}", auth.username));
+        }
         app.audit(
             AuditEvent::now(&ACTOR, "proxy.start", AuditOutcome::Allowed)
                 .with_target(bound.to_string())

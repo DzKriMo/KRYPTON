@@ -50,9 +50,29 @@ export interface ExchangeDetail {
   summary: ExchangeSummary;
   request: Message | null;
   /** The client's request, if it was changed before sending (edited while
-   * held, or a WebSocket compression offer removed). */
+   * held, rewritten by rules, or a WebSocket compression offer removed). */
   originalRequest: Message | null;
   response: Message | null;
+  /** The server's response, if rules changed it before the client got it. */
+  originalResponse: Message | null;
+  /** Match-and-replace rules that changed the exchange, and notes. */
+  rewrites: string[];
+}
+
+export type RewriteAction =
+  | { kind: "replace_in_head"; pattern: string; replacement: string; regex: boolean }
+  | { kind: "replace_in_body"; pattern: string; replacement: string; regex: boolean }
+  | { kind: "set_header"; name: string; value: string }
+  | { kind: "remove_header"; name: string };
+
+/** Field names follow the domain types (snake_case). */
+export interface RewriteRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  target: "request" | "response";
+  action: RewriteAction;
+  in_scope_only: boolean;
 }
 
 export interface WsMessage {
@@ -399,8 +419,18 @@ export const api = {
   auditLog: (limit: number) => invoke<AuditEntry[]>("audit_log", { limit }),
 
   proxyStatus: () => invoke<ProxyStatus>("proxy_status"),
-  startProxy: (listen: string, interceptHttps: boolean, interceptOutOfScope: boolean) =>
-    invoke<ProxyStatus>("start_proxy", { listen, interceptHttps, interceptOutOfScope }),
+  startProxy: (
+    listen: string,
+    interceptHttps: boolean,
+    interceptOutOfScope: boolean,
+    auth: string | null = null,
+  ) => invoke<ProxyStatus>("start_proxy", { listen, interceptHttps, interceptOutOfScope, auth }),
+  upstreamProxy: () => invoke<string | null>("upstream_proxy"),
+  setUpstreamProxy: (url: string) => invoke<string | null>("set_upstream_proxy", { url }),
+  rewriteRules: () => invoke<RewriteRule[]>("rewrite_rules"),
+  addRewriteRule: (rule: RewriteRule) => invoke<RewriteRule[]>("add_rewrite_rule", { rule }),
+  updateRewriteRule: (rule: RewriteRule) => invoke<RewriteRule[]>("update_rewrite_rule", { rule }),
+  removeRewriteRule: (id: string) => invoke<RewriteRule[]>("remove_rewrite_rule", { id }),
   stopProxy: () => invoke<ProxyStatus>("stop_proxy"),
   createCa: () => invoke<string>("create_ca"),
 

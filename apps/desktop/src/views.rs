@@ -89,9 +89,13 @@ impl From<MessageView> for Message {
 pub struct ExchangeDetail {
     pub summary: ExchangeSummary,
     pub request: Option<Message>,
-    /// The client's request before a person edited it, if it was edited.
+    /// The client's request, if it was changed before forwarding.
     pub original_request: Option<Message>,
     pub response: Option<Message>,
+    /// The server's response, if rules changed it before the client got it.
+    pub original_response: Option<Message>,
+    /// Match-and-replace rules that changed the exchange, and notes.
+    pub rewrites: Vec<String>,
 }
 
 /// Most bytes of one WebSocket message sent to the window.

@@ -219,7 +219,24 @@ export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: Repeat
                 message={selected.originalRequest}
               />
             )}
-            {!inspect && <MessageView title="Response" message={selected.response} />}
+            {selected.rewrites.length > 0 && (
+              <div className="pad small">
+                {selected.rewrites.map((r) => (
+                  <p key={r} className="warn-text">
+                    Match and replace: {r}
+                  </p>
+                ))}
+              </div>
+            )}
+            {!inspect && (
+              <MessageView
+                title={selected.originalResponse ? "Response (as the client got it)" : "Response"}
+                message={selected.response}
+              />
+            )}
+            {!inspect && selected.originalResponse && (
+              <MessageView title="Original response (as the server sent it)" message={selected.originalResponse} />
+            )}
             {selected.summary.status === 101 && (
               <WebSocketMessages exchangeId={selected.summary.id} />
             )}

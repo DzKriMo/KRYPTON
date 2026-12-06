@@ -8,6 +8,7 @@
 
 mod commands;
 mod repeater;
+mod rules;
 mod state;
 mod views;
 
@@ -40,6 +41,12 @@ fn main() {
             commands::check_url,
             commands::send_request,
             commands::replay,
+            rules::rewrite_rules,
+            rules::add_rewrite_rule,
+            rules::update_rewrite_rule,
+            rules::remove_rewrite_rule,
+            rules::upstream_proxy,
+            rules::set_upstream_proxy,
             repeater::repeater_workspace,
             repeater::new_repeater_tab,
             repeater::save_repeater_tab,

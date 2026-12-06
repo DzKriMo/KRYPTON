@@ -696,6 +696,10 @@ ol.steps li {
   font-size: 12px;
 }
 
+.rule-form .row {
+  margin-bottom: 0;
+}
+
 /* Site map */
 
 .tree {

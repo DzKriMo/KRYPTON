@@ -11,6 +11,7 @@ import { RepeaterPage, type RepeaterSeed } from "./features/RepeaterPage";
 import { AuditPage } from "./features/AuditPage";
 import { DecoderPage } from "./features/DecoderPage";
 import { ComparerPage } from "./features/ComparerPage";
+import { RulesPage } from "./features/RulesPage";
 
 type Page =
   | "dashboard"
@@ -22,6 +23,7 @@ type Page =
   | "repeater"
   | "decoder"
   | "comparer"
+  | "rules"
   | "audit";
 
 const PAGES: { id: Page; label: string }[] = [
@@ -34,6 +36,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "repeater", label: "Repeater" },
   { id: "decoder", label: "Decoder" },
   { id: "comparer", label: "Comparer" },
+  { id: "rules", label: "Match and replace" },
   { id: "audit", label: "Audit log" },
 ];
 
@@ -116,6 +119,7 @@ export function App() {
         {page === "repeater" && <RepeaterPage seed={seed} />}
         {page === "decoder" && <DecoderPage />}
         {page === "comparer" && <ComparerPage />}
+        {page === "rules" && <RulesPage />}
         {page === "audit" && <AuditPage />}
       </main>
     </div>
