@@ -254,3 +254,15 @@ pub async fn set_plugin_enabled(
 pub async fn remove_plugin(id: String, state: State<'_, AppState>) -> Result<()> {
     state.app()?.remove_plugin(&ACTOR, &id).map_err(text)
 }
+
+#[tauri::command]
+pub async fn merge_project(
+    dir: String,
+    with_scope: bool,
+    state: State<'_, AppState>,
+) -> Result<krypton_application::MergeSummary> {
+    state
+        .app()?
+        .merge_project(&ACTOR, std::path::Path::new(dir.trim()), with_scope)
+        .map_err(text)
+}

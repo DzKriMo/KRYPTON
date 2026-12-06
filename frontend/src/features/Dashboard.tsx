@@ -249,9 +249,26 @@ function History() {
   );
 }
 
-/** Writes the project to a new folder, redacted. */
+/** Writes the project to a new folder, redacted, or merges a teammate's. */
 function ExportProject() {
   const [dir, setDir] = useState("");
+  const [mergeDir, setMergeDir] = useState("");
+  const [withScope, setWithScope] = useState(false);
+
+  const merge = async () => {
+    try {
+      const s = await api.mergeProject(mergeDir, withScope);
+      const parts = [
+        `Merged ${s.from} (exported by ${s.exported_by}): ${s.exchanges_added} exchanges, ${s.findings_added} new findings, ${s.findings_updated} took their decision, ${s.hypotheses_added} hypotheses.`,
+      ];
+      if (s.conflicts.length > 0) parts.push(`Conflicts, yours kept: ${s.conflicts.join("; ")}.`);
+      if (s.scope_added.length > 0) parts.push(`Scope rules added: ${s.scope_added.join("; ")}.`);
+      if (s.scope_not_added.length > 0) parts.push(`Their scope rules not added: ${s.scope_not_added.join("; ")}.`);
+      setMessage(parts.join(" "));
+    } catch (e) {
+      setMessage(errorText(e));
+    }
+  };
   const [inScopeOnly, setInScopeOnly] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -282,6 +299,20 @@ function ExportProject() {
           </label>
           <button onClick={() => void run()} disabled={dir.trim() === ""}>
             Export
+          </button>
+        </div>
+        <p className="muted small">
+          To bring in a teammate's work, give the folder of their export. Their traffic, findings and hypotheses join
+          yours; where you both decided a finding differently, yours stays.
+        </p>
+        <div className="row wrap">
+          <input className="grow" placeholder="Their export folder" value={mergeDir} onChange={(e) => setMergeDir(e.target.value)} />
+          <label className="check" title="Their scope rules that this project lacks widen what it may send to">
+            <input type="checkbox" checked={withScope} onChange={(e) => setWithScope(e.target.checked)} />
+            Add their scope
+          </label>
+          <button className="subtle" onClick={() => void merge()} disabled={mergeDir.trim() === ""}>
+            Merge
           </button>
         </div>
         {message && <p className="small">{message}</p>}

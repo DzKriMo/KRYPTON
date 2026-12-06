@@ -12,6 +12,21 @@ use crate::store::{Store, StoreError, from_ms, to_i64, to_ms, to_u64};
 
 type Result<T> = std::result::Result<T, StoreError>;
 
+/// What merging one finding did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MergedFinding {
+    Added,
+    /// Already here; their decision was taken because ours was open.
+    Updated,
+    /// Already here, nothing to decide.
+    Same,
+    /// Both sides decided, differently. Ours was kept.
+    Conflict {
+        ours: FindingStatus,
+        theirs: FindingStatus,
+    },
+}
+
 /// Evidence kept per finding.
 const MAX_EVIDENCE: usize = 5;
 
@@ -231,6 +246,65 @@ impl Store {
             ],
         )?;
         Ok(added == 1)
+    }
+
+    /// Merges a finding from someone else's project. A new key is added
+    /// as it is. For a key already here, evidence is joined (up to the
+    /// usual limit), the count and times widened, and their decision taken
+    /// if ours is still open. When both decided differently, ours stays
+    /// and the conflict is returned.
+    pub fn merge_finding(&self, theirs: &Finding) -> Result<MergedFinding> {
+        if self.import_finding(theirs)? {
+            return Ok(MergedFinding::Added);
+        }
+        let key = format!(
+            "{}|{}|{}|{}",
+            theirs.check, theirs.host, theirs.location, theirs.detail
+        );
+        let conn = self.lock();
+        let (id, status, evidence, count, first, last): (String, String, String, i64, i64, i64) =
+            conn.query_row(
+                "SELECT id, status, evidence, count, first_ms, last_ms FROM findings WHERE key = ?1",
+                params![key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )?;
+        let mut kept: Vec<Evidence> = parse(&evidence, "evidence")?;
+        for e in &theirs.evidence {
+            if kept.len() < MAX_EVIDENCE && !kept.iter().any(|k| k.exchange == e.exchange) {
+                kept.push(e.clone());
+            }
+        }
+        let ours: FindingStatus = status
+            .parse()
+            .map_err(|_| StoreError::Corrupt(format!("finding status `{status}`")))?;
+        let (next, outcome) = if ours == theirs.status {
+            (ours, MergedFinding::Same)
+        } else if ours == FindingStatus::Open {
+            (theirs.status, MergedFinding::Updated)
+        } else if theirs.status == FindingStatus::Open {
+            (ours, MergedFinding::Same)
+        } else {
+            (
+                ours,
+                MergedFinding::Conflict {
+                    ours,
+                    theirs: theirs.status,
+                },
+            )
+        };
+        conn.execute(
+            "UPDATE findings SET evidence = ?2, count = ?3, first_ms = ?4, last_ms = ?5,
+                status = ?6 WHERE id = ?1",
+            params![
+                id,
+                json(&kept)?,
+                count.max(to_i64(theirs.count)?),
+                first.min(to_ms(theirs.first_seen)),
+                last.max(to_ms(theirs.last_seen)),
+                next.as_str(),
+            ],
+        )?;
+        Ok(outcome)
     }
 
     pub fn finding(&self, id: Uuid) -> Result<Option<Finding>> {

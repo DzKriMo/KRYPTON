@@ -89,6 +89,33 @@ pub fn project(project: &Path, cmd: ProjectCommand) -> Result<()> {
             );
             println!("{}", manifest.not_exported);
         }
+        ProjectCommand::Merge { export, with_scope } => {
+            let app = open(project)?;
+            let s = app.merge_project(&Actor::Cli, &export, with_scope)?;
+            println!(
+                "Merged {} (exported by {}): {} exchanges added ({} already here), {} findings added, {} took their decision, {} hypotheses added, {} updated.",
+                s.from,
+                s.exported_by,
+                s.exchanges_added,
+                s.exchanges_already_here,
+                s.findings_added,
+                s.findings_updated,
+                s.hypotheses_added,
+                s.hypotheses_updated
+            );
+            for c in &s.conflicts {
+                println!("  conflict, ours kept: {c}");
+            }
+            for r in &s.scope_added {
+                println!("  scope rule added: {r}");
+            }
+            if !s.scope_not_added.is_empty() {
+                println!("  their scope has rules this project lacks (add with --with-scope):");
+                for r in &s.scope_not_added {
+                    println!("    {r}");
+                }
+            }
+        }
         ProjectCommand::Import { export, dest, name } => {
             let (app, manifest) =
                 Krypton::import_project(&Actor::Cli, &export, &dest, name.as_deref())?;

@@ -967,6 +967,14 @@ enum ProjectCommand {
         #[arg(long)]
         reveal: bool,
     },
+    /// Merge a teammate's export into this project: traffic, findings and
+    /// hypotheses. Their scope rules are only added with --with-scope.
+    Merge {
+        export: PathBuf,
+        /// Also add their scope rules that this project lacks.
+        #[arg(long)]
+        with_scope: bool,
+    },
     /// Create a new project from an export.
     Import {
         export: PathBuf,

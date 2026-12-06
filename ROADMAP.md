@@ -93,7 +93,8 @@ Goal: a manual engagement without needing another proxy.
       ([ADR 0021](docs/decisions/0021-agent-workflow.md))
 - [x] Assessments as code, run headless in CI with finding diffs
       ([ADR 0023](docs/decisions/0023-assessments-as-code.md))
-- [ ] Shared projects for teams
+- [x] Shared projects for teams, by merging redacted exports
+      ([ADR 0028](docs/decisions/0028-sharing-projects.md))
 - [x] WASM plugins with declared permissions
       ([ADR 0026](docs/decisions/0026-wasm-plugins.md))
 - [x] Reports in Markdown, HTML and JSON with redaction

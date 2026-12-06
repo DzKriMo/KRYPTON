@@ -92,6 +92,7 @@ fn main() {
             findings::scan_history,
             findings::report_text,
             findings::export_project,
+            findings::merge_project,
             findings::retention_policy,
             findings::set_retention_policy,
             findings::prune_history,

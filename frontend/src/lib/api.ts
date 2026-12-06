@@ -651,6 +651,18 @@ export const api = {
       links_found: number;
       https_recorded: boolean;
     }>("browse", { seeds, depth, maxRequests, role }),
+  mergeProject: (dir: string, withScope: boolean) =>
+    invoke<{
+      from: string;
+      exported_by: string;
+      exchanges_added: number;
+      findings_added: number;
+      findings_updated: number;
+      conflicts: string[];
+      hypotheses_added: number;
+      scope_added: string[];
+      scope_not_added: string[];
+    }>("merge_project", { dir, withScope }),
   testPlans: () => invoke<PlanView[]>("test_plans"),
   decidePlan: (planId: string, approve: boolean) => invoke<PlanView>("decide_plan", { planId, approve }),
   hypotheses: () => invoke<Hypothesis[]>("hypotheses"),

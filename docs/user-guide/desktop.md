@@ -284,6 +284,12 @@ choose **Check** to see what it is and what it asks to see; **Grant and
 install** installs it with those permissions. Plugins run on in-scope
 traffic as it is captured and can be turned off or removed here.
 
+To bring in a teammate's work, enter the folder of their export under
+**Export** and choose **Merge**. Their traffic, findings and hypotheses
+join yours; where you both decided a finding differently, yours stays
+and the conflict is listed. Tick **Add their scope** only if you mean to
+test the hosts their scope adds. See `docs/teams.md`.
+
 **History** on the Dashboard sets how long traffic is kept: older than
 some days, out-of-scope traffic sooner, or at most some number of
 exchanges. Saving shows what applying it would remove; **Remove now**

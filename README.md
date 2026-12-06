@@ -81,6 +81,9 @@ server and a first desktop app. There is no crawler or scanner yet. See
   WebAssembly modules with no access to files or the network, and only
   the parts of each exchange you allowed; see
   [docs/plugins.md](docs/plugins.md).
+- **Teams without a server.** Testers share work as redacted exports
+  and merge each other's traffic, findings and decisions; see
+  [docs/teams.md](docs/teams.md).
 - **Assessments as code.** A TOML file runs a whole test headless in CI
   and fails the build only on new findings; see
   [docs/assessments.md](docs/assessments.md).

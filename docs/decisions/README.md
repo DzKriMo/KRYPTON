@@ -33,3 +33,4 @@ changes, add a new record that supersedes the old one.
 | [0025](0025-holding-websocket-messages.md) | Holding WebSocket messages | Accepted |
 | [0026](0026-wasm-plugins.md) | WebAssembly plugins with declared permissions | Accepted |
 | [0027](0027-browser-crawling.md) | Crawling with a headless browser | Accepted |
+| [0028](0028-sharing-projects.md) | Sharing projects between testers | Accepted |

@@ -16,6 +16,8 @@ use krypton_scope::ScopeRule;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use krypton_storage::MergedFinding;
+
 use crate::report::Redactor;
 use crate::service::{AppError, Krypton};
 
@@ -248,14 +250,7 @@ impl Krypton {
         dest: &Path,
         name: Option<&str>,
     ) -> Result<(Krypton, ExportManifest)> {
-        let manifest: ExportManifest = read_json(&export.join(MANIFEST))?;
-        if manifest.format != EXPORT_FORMAT {
-            return Err(AppError::Invalid(format!(
-                "{} is format `{}`; this version reads `{EXPORT_FORMAT}`",
-                export.display(),
-                manifest.format
-            )));
-        }
+        let manifest = read_manifest(export)?;
         let app = Krypton::init(dest, name.unwrap_or(&manifest.project), actor)?;
         let store = app.store();
 
@@ -264,57 +259,7 @@ impl Krypton {
             app.add_scope_rule(actor, rule)?;
         }
 
-        let path = export.join(EXCHANGES);
-        let file = File::open(&path).map_err(|e| io(&path, e))?;
-        let decode = |text: &str| -> Result<Vec<u8>> {
-            BASE64
-                .decode(text)
-                .map_err(|e| AppError::Invalid(format!("{}: {e}", path.display())))
-        };
-        let mut exchanges = 0u64;
-        for (n, line) in BufReader::new(file).lines().enumerate() {
-            let line = line.map_err(|e| io(&path, e))?;
-            if line.trim().is_empty() {
-                continue;
-            }
-            let x: ExportedExchange = serde_json::from_str(&line).map_err(|e| {
-                AppError::Invalid(format!("{} line {}: {e}", path.display(), n + 1))
-            })?;
-            let request_blob = store.put_blob(&decode(&x.request)?)?;
-            let response_blob = x
-                .response
-                .as_deref()
-                .map(|r| decode(r).and_then(|b| Ok(store.put_blob(&b)?)))
-                .transpose()?;
-            store.insert_exchange(&ExchangeRecord {
-                id: x.id,
-                source: x.source,
-                method: x.method,
-                url: x.url,
-                host: x.host,
-                port: x.port,
-                protocol: x.protocol,
-                request_blob,
-                request_size: x.request_size,
-                request_truncated: x.request_truncated,
-                original_request_blob: None,
-                original_request_size: None,
-                response_blob,
-                response_size: x.response_size,
-                response_truncated: x.response_truncated,
-                original_response_blob: None,
-                original_response_size: None,
-                rewrites: Vec::new(),
-                job: None,
-                status_code: x.status_code,
-                started_at: x.started_at,
-                duration_ms: x.duration_ms,
-                in_scope: x.in_scope,
-                error: x.error,
-                parent: x.parent,
-            })?;
-            exchanges += 1;
-        }
+        let (exchanges, _) = load_exchanges(store, export)?;
 
         let findings: Vec<Finding> = read_json(&export.join(FINDINGS))?;
         for f in &findings {
@@ -342,4 +287,190 @@ impl Krypton {
         )?;
         Ok((app, manifest))
     }
+
+    /// Merges a teammate's export into this project: their exchanges,
+    /// findings and hypotheses join ours. Findings meet by key; a decision
+    /// they made is taken where ours is still open, and where both
+    /// decided differently ours stays and the conflict is reported.
+    /// Scope rules are only added with `with_scope`, since that widens
+    /// what this project may send to; otherwise differences are listed.
+    pub fn merge_project(
+        &self,
+        actor: &Actor,
+        export: &Path,
+        with_scope: bool,
+    ) -> Result<MergeSummary> {
+        if actor.is_agent() {
+            return Err(AppError::NotPermitted(
+                "only a person can merge a project".into(),
+            ));
+        }
+        let manifest = read_manifest(export)?;
+        let store = self.store();
+        let mut summary = MergeSummary {
+            from: manifest.project.clone(),
+            exported_by: manifest.exported_by.clone(),
+            ..MergeSummary::default()
+        };
+
+        let ours: Vec<String> = self.scope()?.rules().iter().map(rule_text).collect();
+        let theirs: Vec<ScopeRule> = read_json(&export.join(SCOPE))?;
+        for rule in theirs {
+            let text = rule_text(&rule);
+            if ours.contains(&text) {
+                continue;
+            }
+            if with_scope {
+                self.add_scope_rule(actor, rule)?;
+                summary.scope_added.push(text);
+            } else {
+                summary.scope_not_added.push(text);
+            }
+        }
+
+        let (added, skipped) = load_exchanges(store, export)?;
+        summary.exchanges_added = added;
+        summary.exchanges_already_here = skipped;
+
+        let findings: Vec<Finding> = read_json(&export.join(FINDINGS))?;
+        for f in &findings {
+            match store.merge_finding(f)? {
+                MergedFinding::Added => summary.findings_added += 1,
+                MergedFinding::Updated => summary.findings_updated += 1,
+                MergedFinding::Same => {}
+                MergedFinding::Conflict { ours, theirs } => summary.conflicts.push(format!(
+                    "{} ({} {}): ours {ours}, theirs {theirs}",
+                    f.title, f.host, f.location
+                )),
+            }
+        }
+        let hypotheses: Vec<Hypothesis> = read_json(&export.join(HYPOTHESES))?;
+        for h in &hypotheses {
+            match store.hypothesis(h.id)? {
+                None => {
+                    store.save_hypothesis(h)?;
+                    summary.hypotheses_added += 1;
+                }
+                Some(mine) if h.updated_at > mine.updated_at => {
+                    store.save_hypothesis(h)?;
+                    summary.hypotheses_updated += 1;
+                }
+                Some(_) => {}
+            }
+        }
+        if summary.exchanges_added > 0 {
+            self.rebuild_site_map(actor)?;
+        }
+        self.audit(
+            AuditEvent::now(actor, "project.merge", AuditOutcome::Allowed)
+                .with_target(export.display().to_string())
+                .with_detail(format!(
+                    "from {} exported by {}: {} exchanges, {} findings added, {} updated, {} conflicts, {} scope rules added",
+                    summary.from,
+                    summary.exported_by,
+                    summary.exchanges_added,
+                    summary.findings_added,
+                    summary.findings_updated,
+                    summary.conflicts.len(),
+                    summary.scope_added.len()
+                )),
+        )?;
+        Ok(summary)
+    }
+}
+
+/// What merging a teammate's export did.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct MergeSummary {
+    pub from: String,
+    pub exported_by: String,
+    pub exchanges_added: u64,
+    pub exchanges_already_here: u64,
+    pub findings_added: u64,
+    /// Findings here that took their decision.
+    pub findings_updated: u64,
+    /// Findings both sides decided differently; ours were kept.
+    pub conflicts: Vec<String>,
+    pub hypotheses_added: u64,
+    pub hypotheses_updated: u64,
+    pub scope_added: Vec<String>,
+    /// Their rules that were not added because scope was not asked for.
+    pub scope_not_added: Vec<String>,
+}
+
+/// A rule's meaning without its id, to compare rules across projects.
+fn rule_text(rule: &ScopeRule) -> String {
+    rule.to_string()
+}
+
+fn read_manifest(export: &Path) -> Result<ExportManifest> {
+    let manifest: ExportManifest = read_json(&export.join(MANIFEST))?;
+    if manifest.format != EXPORT_FORMAT {
+        return Err(AppError::Invalid(format!(
+            "{} is format `{}`; this version reads `{EXPORT_FORMAT}`",
+            export.display(),
+            manifest.format
+        )));
+    }
+    Ok(manifest)
+}
+
+/// Adds the exported exchanges that are not here yet. Returns how many
+/// were added and how many were already here.
+fn load_exchanges(store: &krypton_storage::Store, export: &Path) -> Result<(u64, u64)> {
+    let path = export.join(EXCHANGES);
+    let file = File::open(&path).map_err(|e| io(&path, e))?;
+    let decode = |text: &str| -> Result<Vec<u8>> {
+        BASE64
+            .decode(text)
+            .map_err(|e| AppError::Invalid(format!("{}: {e}", path.display())))
+    };
+    let (mut added, mut skipped) = (0u64, 0u64);
+    for (n, line) in BufReader::new(file).lines().enumerate() {
+        let line = line.map_err(|e| io(&path, e))?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let x: ExportedExchange = serde_json::from_str(&line)
+            .map_err(|e| AppError::Invalid(format!("{} line {}: {e}", path.display(), n + 1)))?;
+        if store.exchange(x.id)?.is_some() {
+            skipped += 1;
+            continue;
+        }
+        let request_blob = store.put_blob(&decode(&x.request)?)?;
+        let response_blob = x
+            .response
+            .as_deref()
+            .map(|r| decode(r).and_then(|b| Ok(store.put_blob(&b)?)))
+            .transpose()?;
+        store.insert_exchange(&ExchangeRecord {
+            id: x.id,
+            source: x.source,
+            method: x.method,
+            url: x.url,
+            host: x.host,
+            port: x.port,
+            protocol: x.protocol,
+            request_blob,
+            request_size: x.request_size,
+            request_truncated: x.request_truncated,
+            original_request_blob: None,
+            original_request_size: None,
+            response_blob,
+            response_size: x.response_size,
+            response_truncated: x.response_truncated,
+            original_response_blob: None,
+            original_response_size: None,
+            rewrites: Vec::new(),
+            job: None,
+            status_code: x.status_code,
+            started_at: x.started_at,
+            duration_ms: x.duration_ms,
+            in_scope: x.in_scope,
+            error: x.error,
+            parent: x.parent,
+        })?;
+        added += 1;
+    }
+    Ok((added, skipped))
 }

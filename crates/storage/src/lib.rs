@@ -19,6 +19,7 @@ mod roles;
 mod sitemap;
 mod store;
 
+pub use findings::MergedFinding;
 pub use jobs::{ResultOrder, ResultQuery};
 pub use plugins::PluginRow;
 pub use retention::{PruneRule, Pruned};

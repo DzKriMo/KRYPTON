@@ -7,6 +7,12 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Sharing projects (ADR 0028): `krypton project merge` and Merge on the
+  Dashboard bring a teammate's export into your project. Traffic and
+  hypotheses join, findings meet by key and take their decision where
+  yours is open, conflicting decisions are listed, and scope is widened
+  only when asked. See `docs/teams.md`.
+
 - Crawling with a headless browser (ADR 0027): `krypton browse` and
   "Crawl with a browser" on the desktop Crawler page open pages in a
   local Chrome or Edge through a KRYPTON proxy, so links and API calls
