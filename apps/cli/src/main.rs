@@ -4,6 +4,7 @@ mod agent;
 mod assess;
 mod commands;
 mod findings;
+mod history;
 mod jobs;
 mod oast;
 mod output;
@@ -129,6 +130,9 @@ enum Command {
     /// Write a report of findings in Markdown, HTML or JSON. Credentials
     /// and secrets are redacted.
     Report(ReportArgs),
+    /// How long captured traffic is kept, and removing what is older.
+    #[command(subcommand)]
+    History(HistoryCommand),
     /// Export a project to a folder of JSON files, redacted, or import one.
     #[command(subcommand)]
     Project(ProjectCommand),
@@ -847,6 +851,42 @@ struct ReportArgs {
     reveal: bool,
 }
 
+#[derive(Args, Clone, Copy)]
+struct RetentionArgs {
+    /// Remove exchanges older than this many days.
+    #[arg(long)]
+    max_age_days: Option<u32>,
+    /// Remove out-of-scope exchanges older than this many days.
+    #[arg(long)]
+    out_of_scope_days: Option<u32>,
+    /// Keep at most this many exchanges, the newest.
+    #[arg(long)]
+    max_exchanges: Option<u64>,
+}
+
+#[derive(Subcommand)]
+enum HistoryCommand {
+    /// Show or set the project's retention policy. A running proxy applies
+    /// it every hour. Evidence of findings and hypotheses, and Repeater
+    /// sends, are always kept.
+    Retention {
+        #[command(flatten)]
+        limits: RetentionArgs,
+        /// Keep everything again.
+        #[arg(long)]
+        clear: bool,
+    },
+    /// Remove history now, by the given limits or the project's policy,
+    /// and blob files nothing refers to.
+    Prune {
+        #[command(flatten)]
+        limits: RetentionArgs,
+        /// Only count what would go.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
 #[derive(Subcommand)]
 enum ProjectCommand {
     /// Write the project's scope, traffic, findings and hypotheses to a new
@@ -1065,6 +1105,7 @@ fn main() -> anyhow::Result<()> {
         Command::Assess(_) => unreachable!("handled above"),
         Command::Report(args) => report::report(&cli.project, args),
         Command::Project(cmd) => report::project(&cli.project, cmd),
+        Command::History(cmd) => history::run(&cli.project, cmd),
         Command::Access(cmd) => jobs::access(&cli.project, cmd),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),

@@ -225,13 +225,19 @@ pub fn proxy(project: &Path, args: ProxyArgs) -> Result<()> {
         for note in &notes {
             println!("  {note}");
         }
+        if let Some(policy) = app.retention_policy()? {
+            println!("  history retention: {}, checked hourly", policy.describe());
+        }
         println!("Press Ctrl+C to stop.");
 
-        proxy
+        let retention = app.spawn_retention(Actor::Cli);
+        let result = proxy
             .run(async {
                 let _ = tokio::signal::ctrl_c().await;
             })
-            .await?;
+            .await;
+        retention.abort();
+        result?;
 
         app.audit(
             AuditEvent::now(&Actor::Cli, "proxy.stop", AuditOutcome::Allowed)

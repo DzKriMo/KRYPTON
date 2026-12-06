@@ -120,7 +120,7 @@ impl Krypton {
             .set_setting(SITE_MAP_SETTING, SITE_MAP_VERSION)?)
     }
 
-    fn reindex(&self) -> Result<u64, AppError> {
+    pub(crate) fn reindex(&self) -> Result<u64, AppError> {
         let store = self.store();
         store.clear_endpoints()?;
         let mut after = 0;

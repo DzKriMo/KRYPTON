@@ -2,8 +2,8 @@
 //! server for blind checks (ADR 0020).
 
 use krypton_application::{
-    CallbackPoll, ExportManifest, ExportOptions, PassiveScan, Redactor, ReportOptions, render_html,
-    render_markdown,
+    CallbackPoll, ExportManifest, ExportOptions, PassiveScan, PruneSummary, Redactor,
+    ReportOptions, RetentionPolicy, render_html, render_markdown,
 };
 use krypton_domain::{CallbackConfig, Finding, FindingQuery};
 use tauri::State;
@@ -184,4 +184,32 @@ pub async fn export_project(
             },
         )
         .map_err(text)
+}
+
+#[tauri::command]
+pub async fn retention_policy(state: State<'_, AppState>) -> Result<Option<RetentionPolicy>> {
+    state.app()?.retention_policy().map_err(text)
+}
+
+/// Saves the policy, or clears it with `None`.
+#[tauri::command]
+pub async fn set_retention_policy(
+    policy: Option<RetentionPolicy>,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    state
+        .app()?
+        .set_retention_policy(&ACTOR, policy)
+        .map_err(text)
+}
+
+/// Applies the saved policy now; with `dry_run`, only counts.
+#[tauri::command]
+pub async fn prune_history(dry_run: bool, state: State<'_, AppState>) -> Result<PruneSummary> {
+    let app = state.app()?;
+    let policy = app
+        .retention_policy()
+        .map_err(text)?
+        .ok_or("set a retention policy first")?;
+    app.prune_history(&ACTOR, &policy, dry_run).map_err(text)
 }

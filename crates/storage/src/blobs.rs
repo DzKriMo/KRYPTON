@@ -34,6 +34,57 @@ impl BlobStore {
     pub fn get(&self, id: BlobId) -> io::Result<Vec<u8>> {
         fs::read(self.path(id))
     }
+
+    /// Deletes a blob and returns how many bytes it held. A blob that is
+    /// already gone counts as zero.
+    pub fn remove(&self, id: BlobId) -> io::Result<u64> {
+        let path = self.path(id);
+        match fs::metadata(&path) {
+            Ok(meta) => {
+                fs::remove_file(&path)?;
+                Ok(meta.len())
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Every file under the blob folder: stored blobs by id, and anything
+    /// else (half-written temporary files, stray files) by path.
+    pub fn list(&self) -> io::Result<Vec<(Option<BlobId>, PathBuf, u64)>> {
+        let mut out = Vec::new();
+        let Ok(shards) = fs::read_dir(&self.root) else {
+            return Ok(out);
+        };
+        for shard in shards {
+            let shard = shard?.path();
+            if !shard.is_dir() {
+                continue;
+            }
+            for entry in fs::read_dir(&shard)? {
+                let entry = entry?;
+                let path = entry.path();
+                let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                let id = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|n| n.len() == 32 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .and_then(|n| n.parse::<BlobId>().ok());
+                out.push((id, path, size));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Deletes a file found by [`BlobStore::list`]. Only paths inside the
+    /// blob folder are touched.
+    pub fn remove_path(&self, path: &Path) -> io::Result<()> {
+        if path.starts_with(&self.root) {
+            fs::remove_file(path)
+        } else {
+            Err(io::Error::other("not a blob path"))
+        }
+    }
 }
 
 /// Writes to a temporary file first so a crash never leaves a half

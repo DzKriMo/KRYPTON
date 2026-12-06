@@ -7,6 +7,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- History retention (ADR 0024): a policy removes exchanges older than a
+  number of days, out-of-scope ones sooner, or all but the newest N,
+  never touching evidence of findings and hypotheses or Repeater sends.
+  Blob files nothing refers to are removed too. Applied hourly while
+  the proxy runs, or now with `krypton history prune` (with
+  `--dry-run`) and on the desktop Dashboard.
+
 - Assessments as code (ADR 0023): a TOML file with scope, roles, a
   crawl, requests, a scan and fail rules runs headless with
   `krypton assess run`, compares its findings with an earlier run, and

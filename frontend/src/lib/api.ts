@@ -152,6 +152,13 @@ export interface Finding {
   last_seen: string;
 }
 
+/** How much history a project keeps (ADR 0024). */
+export interface RetentionPolicy {
+  max_age_days: number | null;
+  out_of_scope_days: number | null;
+  max_exchanges: number | null;
+}
+
 /** A test plan an AI client proposed (ADR 0021). */
 export interface PlanView {
   id: string;
@@ -602,6 +609,10 @@ export const api = {
       "export_project",
       { dir, inScopeOnly, redact, reveal },
     ),
+  retentionPolicy: () => invoke<RetentionPolicy | null>("retention_policy"),
+  setRetentionPolicy: (policy: RetentionPolicy | null) => invoke<void>("set_retention_policy", { policy }),
+  pruneHistory: (dryRun: boolean) =>
+    invoke<{ exchanges: number; kept: number; bytes: number; stray_files: number }>("prune_history", { dryRun }),
   testPlans: () => invoke<PlanView[]>("test_plans"),
   decidePlan: (planId: string, approve: boolean) => invoke<PlanView>("decide_plan", { planId, approve }),
   hypotheses: () => invoke<Hypothesis[]>("hypotheses"),

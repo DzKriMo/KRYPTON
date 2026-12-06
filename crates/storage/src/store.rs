@@ -42,7 +42,7 @@ type Result<T> = std::result::Result<T, StoreError>;
 pub struct Store {
     root: PathBuf,
     conn: Mutex<Connection>,
-    blobs: BlobStore,
+    pub(crate) blobs: BlobStore,
 }
 
 impl Store {
@@ -389,6 +389,12 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?)
+    }
+
+    pub fn clear_setting(&self, key: &str) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        Ok(())
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {

@@ -480,9 +480,18 @@ pub async fn start_proxy(
 
         let websockets = proxy.websockets();
         let (stop, stopped) = oneshot::channel::<()>();
-        let task = tauri::async_runtime::spawn(proxy.run(async {
-            let _ = stopped.await;
-        }));
+        // History retention runs while the proxy does, if a policy is set.
+        let retention = app.clone();
+        let task = tauri::async_runtime::spawn(async move {
+            let pruning = retention.spawn_retention(ACTOR);
+            let result = proxy
+                .run(async {
+                    let _ = stopped.await;
+                })
+                .await;
+            pruning.abort();
+            result
+        });
         *running = Some(RunningProxy {
             address: bound,
             intercept,

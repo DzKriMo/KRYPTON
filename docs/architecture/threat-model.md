@@ -44,6 +44,7 @@ defend against and where. It will grow with the code.
 | An AI client's guess being reported as a finding | Hypotheses are stored apart from findings, labelled unverified, and become findings only when a person promotes them |
 | A report or export leaking the tester's sessions and keys | Everything leaving the project passes one redactor: credential headers, tokens, keys, private keys and password-like parameters; turning it off takes a person, is audited and is marked in the output; roles, variables, rules and the callback token are never exported; AI clients cannot export or turn redaction off |
 | A malicious page attacking whoever opens an HTML report | Everything from the project is escaped; the page runs no scripts, loads nothing and sets its own Content-Security-Policy |
+| Old or unrelated traffic piling up in a project | A retention policy removes traffic by age and count, out-of-scope traffic sooner, with its blob files; evidence is kept; only a person sets it or prunes, and each prune is audited |
 | An AI client starting a large attack | MCP jobs need the project's MCP send policy and are held to 2 per second, 1 at a time and 500 requests |
 | Repeater reaching out-of-scope hosts | The exact destination URL is checked before connecting; refusals are audited and nothing is sent |
 | Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |

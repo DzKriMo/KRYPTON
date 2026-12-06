@@ -51,10 +51,97 @@ export function Dashboard({
           {policy === "in_scope" ? "Turn MCP sending off" : "Allow MCP sending"}
         </button>
       </div>
+      <History />
       <ExportProject />
       <Updates />
       {error && <div className="banner error">{error}</div>}
     </section>
+  );
+}
+
+function numberOrNull(text: string): number | null {
+  const n = Number(text);
+  return text.trim() === "" || !Number.isFinite(n) ? null : Math.floor(n);
+}
+
+/** How long traffic is kept. A running proxy applies the policy hourly. */
+function History() {
+  const [age, setAge] = useState("");
+  const [outside, setOutside] = useState("");
+  const [count, setCount] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.retentionPolicy().then(
+      (p) => {
+        setAge(p?.max_age_days?.toString() ?? "");
+        setOutside(p?.out_of_scope_days?.toString() ?? "");
+        setCount(p?.max_exchanges?.toString() ?? "");
+      },
+      (e) => setMessage(errorText(e)),
+    );
+  }, []);
+
+  const save = async () => {
+    const policy = {
+      max_age_days: numberOrNull(age),
+      out_of_scope_days: numberOrNull(outside),
+      max_exchanges: numberOrNull(count),
+    };
+    const empty = policy.max_age_days === null && policy.out_of_scope_days === null && policy.max_exchanges === null;
+    try {
+      await api.setRetentionPolicy(empty ? null : policy);
+      if (empty) {
+        setMessage("History is kept until you remove it.");
+      } else {
+        const s = await api.pruneHistory(true);
+        setMessage(
+          `Saved. Applying it now would remove ${s.exchanges} exchanges and ${s.stray_files} stray files; ${s.kept} are kept as evidence or in Repeater.`,
+        );
+      }
+    } catch (e) {
+      setMessage(errorText(e));
+    }
+  };
+
+  const prune = async () => {
+    try {
+      const s = await api.pruneHistory(false);
+      setMessage(`Removed ${s.exchanges} exchanges and ${s.stray_files} stray files; ${s.kept} kept as evidence or in Repeater.`);
+    } catch (e) {
+      setMessage(errorText(e));
+    }
+  };
+
+  return (
+    <>
+      <h3>History</h3>
+      <div className="card">
+        <p className="muted small">
+          Leave a field empty for no limit. While the proxy runs, the policy is applied every hour. Evidence of
+          findings and hypotheses, and Repeater sends, are always kept.
+        </p>
+        <div className="row wrap">
+          <label className="small">
+            Older than (days)
+            <input className="narrower" type="number" min={1} value={age} onChange={(e) => setAge(e.target.value)} />
+          </label>
+          <label className="small">
+            Out of scope, older than (days)
+            <input className="narrower" type="number" min={1} value={outside} onChange={(e) => setOutside(e.target.value)} />
+          </label>
+          <label className="small">
+            Keep at most
+            <input className="narrow" type="number" min={100} value={count} onChange={(e) => setCount(e.target.value)} />
+          </label>
+          <button onClick={() => void save()}>Save</button>
+          <button className="subtle" onClick={() => void prune()}>
+            Remove now
+          </button>
+        </div>
+        {message && <p className="small">{message}</p>}
+      </div>
+    </>
   );
 }
 

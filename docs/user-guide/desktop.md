@@ -262,6 +262,12 @@ predicted. Only GET, HEAD and OPTIONS requests are tested unless you tick
 JSON. Credentials and secrets are redacted. Tick **Messages** to embed
 the requests and responses behind the evidence.
 
+**History** on the Dashboard sets how long traffic is kept: older than
+some days, out-of-scope traffic sooner, or at most some number of
+exchanges. Saving shows what applying it would remove; **Remove now**
+applies it, and a running proxy applies it every hour. Evidence of
+findings and hypotheses, and Repeater sends, are always kept.
+
 To hand over a whole project, use **Export** on the Dashboard: give a
 new folder, and scope, traffic, findings and hypotheses are written
 there as JSON files, redacted. `krypton project import` reads them back.

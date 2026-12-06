@@ -18,6 +18,7 @@ mod intruder;
 mod jobs;
 mod repeater;
 mod report;
+mod retention;
 mod rewrite;
 mod roles;
 mod scanner;
@@ -53,6 +54,7 @@ pub use report::{
     REPORT_FORMAT, Redactor, Report, ReportEvidence, ReportFinding, ReportOptions, render_html,
     render_markdown,
 };
+pub use retention::{PruneSummary, RetentionPolicy};
 pub use rewrite::{ProjectRewriter, apply_rules};
 pub use scanner::{CallbackPoll, PassiveScan};
 pub use service::{

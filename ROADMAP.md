@@ -98,6 +98,7 @@ Goal: a manual engagement without needing another proxy.
 
 ## Housekeeping
 
-- [ ] History retention limits and blob cleanup
+- [x] History retention limits and blob cleanup
+      ([ADR 0024](docs/decisions/0024-history-retention.md))
 - [x] Project export with redaction, and import
       ([ADR 0022](docs/decisions/0022-reports-and-export.md))

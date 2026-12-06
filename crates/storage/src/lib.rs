@@ -12,12 +12,14 @@ mod findings;
 mod jobs;
 mod migrations;
 mod repeater;
+mod retention;
 mod rewrite;
 mod roles;
 mod sitemap;
 mod store;
 
 pub use jobs::{ResultOrder, ResultQuery};
+pub use retention::{PruneRule, Pruned};
 pub use sitemap::{MAX_PARAMS_PER_ENDPOINT, MAX_URLS_PER_ENDPOINT};
 pub use store::{Store, StoreError};
 
