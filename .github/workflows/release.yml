@@ -1,0 +1,215 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds the CLI and desktop installers for
+# Linux, macOS and Windows and creates a draft GitHub release with
+# checksums and build provenance attestations. Nothing is published until
+# a person publishes the draft. Running the workflow by hand builds the same
+# files as workflow artifacts without creating a release. See
+# docs/releasing.md.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag, the crates and the desktop app agree
+        id: check
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          desktop=$(jq -r .version apps/desktop/tauri.conf.json)
+          if [ "$version" != "$desktop" ]; then
+            echo "::error::Cargo.toml says $version but tauri.conf.json says $desktop"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$version" ]]; then
+            echo "::error::tag ${GITHUB_REF#refs/tags/} does not match version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  cli:
+    name: cli (${{ matrix.target }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked -p krypton --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          name="krypton-${{ needs.version.outputs.version }}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp LICENSE README.md CHANGELOG.md "dist/$name/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "target/${{ matrix.target }}/release/krypton.exe" "dist/$name/"
+            (cd dist && 7z a "$name.zip" "$name" > /dev/null)
+          else
+            cp "target/${{ matrix.target }}/release/krypton" "dist/$name/"
+            tar -C dist -czf "dist/$name.tar.gz" "$name"
+          fi
+          rm -r "dist/$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  desktop:
+    name: desktop (${{ matrix.os }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An older Ubuntu keeps the AppImage working on older systems.
+          - os: ubuntu-22.04
+            args: --bundles appimage,deb
+          - os: macos-latest
+            args: --target universal-apple-darwin --bundles app,dmg
+          - os: windows-latest
+            args: --bundles msi,nsis
+    runs-on: ${{ matrix.os }}
+    env:
+      # Each of these is optional. Without them the installers are built
+      # unsigned by the platform and without update signatures.
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install system libraries for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libfuse2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+      - name: Build the front end
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Prepare signing settings
+        shell: bash
+        run: |
+          settings='{}'
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$TAURI_UPDATER_PUBKEY" ]; then
+            settings=$(jq -n --arg key "$TAURI_UPDATER_PUBKEY" '{
+              bundle: {createUpdaterArtifacts: true},
+              plugins: {updater: {
+                pubkey: $key,
+                endpoints: ["https://github.com/DzKriMo/KRYPTON/releases/latest/download/latest.json"]
+              }}
+            }')
+            echo "Updates will be signed."
+          else
+            echo "No updater key: updates are not signed in this build."
+          fi
+          if [ "${{ runner.os }}" = "Windows" ] && [ -n "$WINDOWS_CERTIFICATE" ]; then
+            echo "$WINDOWS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/krypton.pfx"
+            sign="signtool sign /fd SHA256 /f $RUNNER_TEMP/krypton.pfx /p $WINDOWS_CERTIFICATE_PASSWORD /tr http://timestamp.digicert.com /td SHA256 %1"
+            settings=$(echo "$settings" | jq --arg cmd "$sign" '.bundle.windows.signCommand = $cmd')
+            echo "Windows installers will be signed."
+          fi
+          echo "$settings" > "$RUNNER_TEMP/release-config.json"
+      - name: Build the installers
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          ../../frontend/node_modules/.bin/tauri build --features custom-protocol \
+            --config "$RUNNER_TEMP/release-config.json" ${{ matrix.args }}
+      - name: Collect the installers
+        shell: bash
+        run: |
+          mkdir -p dist
+          find apps/desktop/target -path '*/release/bundle/*' -type f \( \
+            -name '*.AppImage' -o -name '*.AppImage.sig' -o -name '*.deb' \
+            -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \
+            -o -name '*.msi' -o -name '*.msi.sig' -o -name '*-setup.exe' -o -name '*-setup.exe.sig' \
+            \) -exec cp {} dist/ \;
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [version, cli, desktop]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write the update manifest
+        run: python3 .github/scripts/update_manifest.py dist "${{ needs.version.outputs.version }}"
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF#refs/tags/}" dist/* \
+            --draft --verify-tag \
+            --title "KRYPTON ${{ needs.version.outputs.version }}" \
+            --notes "See CHANGELOG.md for what changed. Verify downloads with SHA256SUMS and \`gh attestation verify <file> --repo DzKriMo/KRYPTON\`."
