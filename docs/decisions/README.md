@@ -17,3 +17,4 @@ changes, add a new record that supersedes the old one.
 | [0009](0009-inspector.md) | Inspector over raw messages | Accepted |
 | [0010](0010-decoder-and-comparer.md) | Decoder and Comparer | Accepted |
 | [0011](0011-rewrite-upstream-and-auth.md) | Match-and-replace, upstream proxies and listener authentication | Accepted |
+| [0012](0012-intercepting-responses.md) | Intercepting responses | Accepted |
