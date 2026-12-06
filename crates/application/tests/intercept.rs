@@ -183,6 +183,7 @@ async fn rules_decide_what_is_held() {
                 url_contains: Some("/API/".into()),
                 methods: vec!["POST".into()],
                 responses: false,
+                websockets: false,
             },
         )
         .expect("rules");

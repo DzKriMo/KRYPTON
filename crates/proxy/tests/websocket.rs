@@ -338,3 +338,108 @@ async fn plain_websockets_inside_connect_tunnels_are_recorded() {
     assert_eq!(messages[0].payload, b"inside the tunnel");
     assert_eq!(messages[0].exchange, handshake.id);
 }
+
+struct HoldEverything;
+
+impl krypton_proxy::HoldPolicy for HoldEverything {
+    fn should_hold(&self, _method: &str, _url: &str) -> bool {
+        true
+    }
+}
+
+async fn held(holds: &krypton_proxy::HoldController) -> krypton_proxy::HeldRequest {
+    for _ in 0..500 {
+        if let Some(first) = holds.pending().into_iter().next() {
+            return first;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nothing was held");
+}
+
+#[tokio::test]
+async fn messages_can_be_held_edited_and_dropped() {
+    use krypton_proxy::{HeldKind, HoldController, HoldDecision};
+
+    let (origin, _extensions, mut server_saw) = echo_server().await;
+    let sink = Arc::new(MemorySink::default());
+    let config = ProxyConfig {
+        listen: "127.0.0.1:0".parse().expect("addr"),
+        ..ProxyConfig::default()
+    };
+    let holds = HoldController::new(Arc::new(HoldEverything), Duration::from_secs(10));
+    let proxy = Proxy::bind(config, sink.clone())
+        .await
+        .expect("bind")
+        .with_holds(holds.clone());
+    let addr = proxy.local_addr().expect("addr");
+    let (_stop, stopped) = oneshot::channel::<()>();
+    tokio::spawn(proxy.run(async {
+        let _ = stopped.await;
+    }));
+
+    // Holding is off while the upgrade goes through, so the handshake is
+    // not held; then messages are.
+    let mut ws = connect(addr, origin).await;
+    holds.set_enabled(true);
+    holds.set_holds_websockets(true);
+
+    ws.send(Message::Text("hello".into())).await.expect("send");
+    let to_server = held(&holds).await;
+    assert_eq!(to_server.kind, HeldKind::WebSocketToServer);
+    assert_eq!(to_server.bytes, b"hello");
+    assert!(to_server.url.ends_with("/chat"));
+    holds.decide(to_server.id, HoldDecision::Forward(b"HELLO".to_vec()));
+    assert_eq!(
+        server_saw.recv().await.expect("server got it"),
+        Message::Text("HELLO".into()),
+        "the edit reached the server, masked as a client frame"
+    );
+
+    // The echo comes back held; drop it.
+    let echo = held(&holds).await;
+    assert_eq!(echo.kind, HeldKind::WebSocketToClient);
+    assert_eq!(echo.bytes, b"HELLO");
+    holds.decide(echo.id, HoldDecision::Drop);
+
+    // The next message goes through unchanged both ways.
+    ws.send(Message::Text("second".into())).await.expect("send");
+    let next = held(&holds).await;
+    holds.decide(next.id, HoldDecision::Forward(next.bytes.clone()));
+    let back = held(&holds).await;
+    holds.decide(back.id, HoldDecision::Forward(back.bytes.clone()));
+
+    // The client sees the server's ping, which is never held, and the
+    // second echo, but not the dropped one.
+    let mut got = Vec::new();
+    while !got.iter().any(|g: &String| g.starts_with("text:")) {
+        match ws.next().await.expect("open").expect("message") {
+            Message::Text(t) => got.push(format!("text:{t}")),
+            Message::Ping(_) => got.push("ping".into()),
+            _ => {}
+        }
+    }
+    assert_eq!(got.last().map(String::as_str), Some("text:second"));
+    assert!(!got.contains(&"text:HELLO".to_string()));
+
+    let recorded = sink.messages(3).await;
+    let texts: Vec<_> = recorded
+        .iter()
+        .filter(|m| m.opcode == 1)
+        .map(|m| {
+            (
+                m.direction,
+                String::from_utf8_lossy(&m.payload).into_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        texts[..3],
+        [
+            (WsDirection::ClientToServer, "HELLO".to_string()),
+            (WsDirection::ClientToServer, "second".to_string()),
+            (WsDirection::ServerToClient, "second".to_string()),
+        ],
+        "what was sent is recorded, and the dropped echo is not"
+    );
+}

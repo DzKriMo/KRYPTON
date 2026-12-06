@@ -112,6 +112,14 @@ export function InterceptPage() {
               />
               Responses too
             </label>
+            <label className="check" title="Hold text and binary messages on WebSocket connections whose handshake URL matches">
+              <input
+                type="checkbox"
+                checked={rules.websockets}
+                onChange={(e) => setRules({ ...rules, websockets: e.target.checked })}
+              />
+              WebSocket messages
+            </label>
             <input
               placeholder="URL contains"
               value={rules.urlContains ?? ""}
@@ -137,7 +145,9 @@ export function InterceptPage() {
                 setDraft(h.text);
               }}
             >
-              {h.kind === "response" && <span className="tag include">response</span>}{" "}
+              {h.kind === "response" && <span className="tag include">response</span>}
+              {h.kind === "ws_to_server" && <span className="tag include">WS to server</span>}
+              {h.kind === "ws_to_client" && <span className="tag include">WS to client</span>}{" "}
               <span className="mono">{h.method}</span>{" "}
               <span className="mono url-text">{h.url}</span>
             </li>
@@ -163,10 +173,18 @@ export function InterceptPage() {
             <div className="toolbar">
               <span className="mono ellipsis grow" title={selected.url}>
                 {selected.kind === "response" ? "Response to " : ""}
+                {selected.kind === "ws_to_server" ? "WebSocket message to " : ""}
+                {selected.kind === "ws_to_client" ? "WebSocket message from " : ""}
                 {selected.method} {selected.url}
               </span>
-              {!selected.binary && <ViewToggle inspector={inspect} onChange={setInspect} />}
-              <label className="check" title="Set Content-Length to the edited body's length">
+              {!selected.binary && !selected.kind.startsWith("ws_") && (
+                <ViewToggle inspector={inspect} onChange={setInspect} />
+              )}
+              <label
+                className="check"
+                title="Set Content-Length to the edited body's length"
+                hidden={selected.kind.startsWith("ws_")}
+              >
                 <input
                   type="checkbox"
                   checked={fixLength}
@@ -193,7 +211,7 @@ export function InterceptPage() {
                 but not edited here.
               </p>
             )}
-            {inspect && !selected.binary ? (
+            {inspect && !selected.binary && !selected.kind.startsWith("ws_") ? (
               <div className="editor scroll">
                 <InspectorPanel text={draft} onChange={setDraft} />
               </div>

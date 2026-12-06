@@ -48,6 +48,13 @@ run, and are edited, forwarded and dropped the same way; dropping one
 sends the client a 502 from KRYPTON. Responses without a length, or
 larger than 8 MiB, pass through without being held.
 
+Tick **WebSocket messages** to also hold messages on WebSocket
+connections whose handshake URL the rules pick, in both directions.
+Each message is held whole and shown as its payload; edit it and
+**Forward**, send it as it was, or **Drop** it so it never arrives. Pings
+and other control frames keep flowing. Binary messages can be forwarded
+or dropped but not edited, and messages over 1 MiB pass through.
+
 While intercept is on, new HTTPS connections use HTTP/1.1 even when the
 site supports HTTP/2, so every held request can be edited as text.
 

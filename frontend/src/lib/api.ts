@@ -473,11 +473,13 @@ export interface HoldRules {
   methods: string[];
   /** Also hold the responses to the requests these rules pick. */
   responses: boolean;
+  /** Also hold messages on WebSocket connections these rules pick. */
+  websockets: boolean;
 }
 
 export interface HeldRequest {
   id: number;
-  kind: "request" | "response";
+  kind: "request" | "response" | "ws_to_server" | "ws_to_client";
   method: string;
   url: string;
   text: string;

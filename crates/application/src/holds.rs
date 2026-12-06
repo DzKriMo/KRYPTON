@@ -29,6 +29,10 @@ pub struct HoldRules {
     /// Also hold the responses to requests these rules pick.
     #[serde(default)]
     pub responses: bool,
+    /// Also hold messages on WebSocket connections whose handshake URL
+    /// these rules pick. The method filter does not apply to them.
+    #[serde(default)]
+    pub websockets: bool,
 }
 
 impl Default for HoldRules {
@@ -38,6 +42,7 @@ impl Default for HoldRules {
             url_contains: None,
             methods: Vec::new(),
             responses: false,
+            websockets: false,
         }
     }
 }
@@ -50,7 +55,8 @@ struct RulePolicy {
 impl HoldPolicy for RulePolicy {
     fn should_hold(&self, method: &str, url: &str) -> bool {
         let rules = self.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
-        if !rules.methods.is_empty()
+        if method != "WS"
+            && !rules.methods.is_empty()
             && !rules.methods.iter().any(|m| m.eq_ignore_ascii_case(method))
         {
             return false;
@@ -143,9 +149,10 @@ impl InterceptSession {
 
     pub fn set_rules(&self, actor: &Actor, rules: HoldRules) -> Result<(), AppError> {
         let detail = format!(
-            "in scope only: {}; responses too: {}; URL contains: {}; methods: {}",
+            "in scope only: {}; responses too: {}; WebSocket messages too: {}; URL contains: {}; methods: {}",
             rules.in_scope_only,
             rules.responses,
+            rules.websockets,
             rules.url_contains.as_deref().unwrap_or("any"),
             if rules.methods.is_empty() {
                 "any".to_string()
@@ -154,6 +161,7 @@ impl InterceptSession {
             }
         );
         self.controller.set_holds_responses(rules.responses);
+        self.controller.set_holds_websockets(rules.websockets);
         *self.rules.write().unwrap_or_else(|e| e.into_inner()) = rules;
         self.app.audit(
             AuditEvent::now(actor, "intercept.rules", AuditOutcome::Allowed).with_detail(detail),
@@ -216,6 +224,8 @@ fn kind_name(kind: HeldKind) -> &'static str {
     match kind {
         HeldKind::Request => "request",
         HeldKind::Response => "response",
+        HeldKind::WebSocketToServer => "WebSocket message to the server",
+        HeldKind::WebSocketToClient => "WebSocket message to the client",
     }
 }
 
@@ -229,6 +239,8 @@ fn fixed_length(kind: HeldKind, bytes: Vec<u8>) -> Vec<u8> {
             Ok(text) => krypton_codec::fix_length(text).into_bytes(),
             Err(_) => bytes,
         },
+        // A message's length is in its frame, which is rebuilt.
+        HeldKind::WebSocketToServer | HeldKind::WebSocketToClient => bytes,
     }
 }
 

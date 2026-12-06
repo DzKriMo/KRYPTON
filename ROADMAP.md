@@ -43,7 +43,8 @@ Goal: a manual engagement without needing another proxy.
 - [x] HTTP/2 relaying as decided in ADR 0004
 - [x] WebSocket message capture and sending into live connections
       ([ADR 0006](docs/decisions/0006-websockets.md))
-- [ ] Holding and editing WebSocket messages in flight
+- [x] Holding and editing WebSocket messages in flight
+      ([ADR 0025](docs/decisions/0025-holding-websocket-messages.md))
 - [x] Site map and endpoint and parameter inventory
       ([ADR 0007](docs/decisions/0007-site-map.md))
 - [x] Repeater tabs, collections, variables and response diff

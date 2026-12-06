@@ -49,8 +49,8 @@ own or edited messages into a live connection.
 
 ## Not decided yet
 
-- Holding messages in flight for editing, like held requests. Sending an
-  edited copy of a message covers most uses for now.
+- Holding messages in flight for editing, like held requests: decided
+  in ADR 0025.
 - WebSockets over HTTP/2 (RFC 8441). Intercepted connections that use
   WebSockets are upgraded over HTTP/1.1 today, which is what browsers do
   by default.

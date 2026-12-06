@@ -19,7 +19,8 @@ pub const MAX_HOLD_BYTES: usize = 8 * 1024 * 1024;
 /// How long a held request waits for a decision before it is dropped.
 pub const DEFAULT_HOLD_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Decides which requests to hold while holding is on.
+/// Decides which requests to hold while holding is on. For WebSocket
+/// messages the method is `WS` and the URL is the handshake's.
 pub trait HoldPolicy: Send + Sync + 'static {
     fn should_hold(&self, method: &str, url: &str) -> bool;
 }
@@ -29,6 +30,10 @@ pub trait HoldPolicy: Send + Sync + 'static {
 pub enum HeldKind {
     Request,
     Response,
+    /// A WebSocket message from the client; `bytes` is its payload.
+    WebSocketToServer,
+    /// A WebSocket message from the server; `bytes` is its payload.
+    WebSocketToClient,
 }
 
 /// A message waiting for a decision.
@@ -68,6 +73,8 @@ struct Inner {
     enabled: AtomicBool,
     /// Also hold responses to requests the policy picks.
     responses: AtomicBool,
+    /// Also hold WebSocket messages on connections the policy picks.
+    websockets: AtomicBool,
     policy: Arc<dyn HoldPolicy>,
     timeout: Duration,
     next_id: AtomicU64,
@@ -87,6 +94,7 @@ impl HoldController {
             inner: Arc::new(Inner {
                 enabled: AtomicBool::new(false),
                 responses: AtomicBool::new(false),
+                websockets: AtomicBool::new(false),
                 policy,
                 timeout,
                 next_id: AtomicU64::new(1),
@@ -125,6 +133,16 @@ impl HoldController {
         self.inner.responses.store(responses, Ordering::SeqCst);
     }
 
+    pub fn holds_websockets(&self) -> bool {
+        self.inner.websockets.load(Ordering::SeqCst)
+    }
+
+    /// Whether messages on WebSocket connections whose handshake the
+    /// policy picks are held too.
+    pub fn set_holds_websockets(&self, websockets: bool) {
+        self.inner.websockets.store(websockets, Ordering::SeqCst);
+    }
+
     /// Messages waiting for a decision, oldest first.
     pub fn pending(&self) -> Vec<HeldRequest> {
         self.pending_map()
@@ -153,6 +171,22 @@ impl HoldController {
 
     pub(crate) fn wants_response(&self, method: &str, url: &str) -> bool {
         self.holds_responses() && self.wants(method, url)
+    }
+
+    /// Whether to hold messages on the WebSocket opened at `url`. Asked
+    /// for every message, so turning it on or off takes effect at once.
+    pub(crate) fn wants_websocket(&self, url: &str) -> bool {
+        self.holds_websockets() && self.wants("WS", url)
+    }
+
+    /// Holds a WebSocket message's payload.
+    pub(crate) async fn hold_websocket(
+        &self,
+        kind: HeldKind,
+        url: &str,
+        payload: Vec<u8>,
+    ) -> Released {
+        self.hold_message(kind, "WS", url, payload).await
     }
 
     /// Holds a request until someone decides or the timeout passes.

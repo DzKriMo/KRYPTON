@@ -261,6 +261,7 @@ async fn forward(
         }
     };
 
+    let url = destination.url.clone();
     record(
         context,
         CapturedExchange {
@@ -286,7 +287,7 @@ async fn forward(
 
     if let Some(mut upstream) = upgraded {
         if is_websocket_upgrade(&head) {
-            ws::relay(client, upstream, id, context).await;
+            ws::relay(client, upstream, id, &url, context).await;
         } else if let Err(e) = tokio::io::copy_bidirectional(client, &mut upstream).await {
             debug!("upgraded connection ended: {e}");
         }

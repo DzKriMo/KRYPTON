@@ -283,6 +283,8 @@ impl From<&krypton_application::HeldRequest> for HeldView {
             kind: match held.kind {
                 krypton_application::HeldKind::Request => "request",
                 krypton_application::HeldKind::Response => "response",
+                krypton_application::HeldKind::WebSocketToServer => "ws_to_server",
+                krypton_application::HeldKind::WebSocketToClient => "ws_to_client",
             },
             method: held.method.clone(),
             url: held.url.clone(),

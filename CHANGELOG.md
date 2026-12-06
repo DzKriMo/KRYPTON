@@ -7,6 +7,12 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Holding WebSocket messages in flight (ADR 0025): with "WebSocket
+  messages" ticked in the intercept rules, text and binary messages in
+  both directions are held whole on connections the rules pick, to be
+  forwarded, edited or dropped. Control frames keep flowing; unchanged
+  messages go on byte for byte.
+
 - History retention (ADR 0024): a policy removes exchanges older than a
   number of days, out-of-scope ones sooner, or all but the newest N,
   never touching evidence of findings and hypotheses or Repeater sends.
