@@ -105,6 +105,7 @@ fn spec_from_args(args: &IntruderArgs) -> Result<IntruderSpec> {
         grep_match: args.grep_match.clone(),
         grep_extract: args.extract.clone(),
         raw: args.raw,
+        role: args.role.clone(),
     })
 }
 
@@ -246,6 +247,7 @@ pub fn crawl(project: &Path, args: CrawlArgs) -> Result<()> {
             },
             well_known: !args.no_well_known,
             graphql: args.graphql,
+            role: args.role.clone(),
         },
     };
     let limits = limits_from(args.rate, args.concurrency, args.max);

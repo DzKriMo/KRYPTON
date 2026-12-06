@@ -7,6 +7,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Roles (ADR 0016): named users with headers, a cookie jar, values
+  extracted from responses and a login request that runs again when a
+  response shows the session ended, logging in once for many parallel
+  sends. Repeater tabs, Intruder and the crawler can send as a role
+  (`krypton roles`, `--role`, desktop Roles page and role pickers).
+  MCP clients cannot use roles. Project schema version 9.
+
 - Crawler (ADR 0015): follows HTML links, `GET` forms, paths in scripts,
   redirects, robots.txt, sitemaps and OpenAPI documents from in-scope
   seeds, with a depth limit, exclude patterns (logout links by default),

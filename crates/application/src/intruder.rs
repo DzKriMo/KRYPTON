@@ -274,6 +274,7 @@ struct IntruderWork {
     template: Template,
     attack: Attack,
     raw: bool,
+    role: Option<String>,
     inspect: Inspector,
     next: u64,
 }
@@ -289,6 +290,7 @@ impl JobWork for IntruderWork {
             target: self.target.clone(),
             request: request_bytes(&self.template.fill(&payloads), self.raw),
             payloads,
+            role: self.role.clone(),
         })
     }
 
@@ -312,12 +314,16 @@ impl Krypton {
         limits: JobLimits,
         options: ClientOptions,
     ) -> Result<StartedJob> {
+        if let Some(role) = &spec.role {
+            self.role(actor, role)?;
+        }
         let template = Template::parse(&spec.template)?;
         let attack = Attack::new(spec.attack, &template, &spec.payload_sets)?;
         let work = IntruderWork {
             inspect: grep(spec)?,
             target: spec.target.clone(),
             raw: spec.raw,
+            role: spec.role.clone(),
             template,
             attack,
             next: 0,
@@ -505,6 +511,7 @@ mod tests {
             grep_match: vec!["WELCOME".into(), "denied".into()],
             grep_extract: vec![r#"token="([^"]+)""#.into(), "nothing(here)".into()],
             raw: false,
+            role: None,
         };
         let inspect = grep(&spec).expect("grep");
         let (matches, extracts) = inspect(b"HTTP/1.1 200 OK\r\n\r\nWelcome! token=\"abc\"");

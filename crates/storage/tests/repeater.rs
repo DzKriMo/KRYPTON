@@ -22,6 +22,7 @@ fn tab(store: &Store, name: &str, collection: Option<Uuid>, open: bool) -> Repea
         open,
         position: store.next_repeater_position().expect("position"),
         updated_at: OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("time"),
+        role: None,
     };
     store.save_repeater_tab(&tab).expect("save");
     tab

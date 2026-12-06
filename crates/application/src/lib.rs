@@ -14,6 +14,7 @@ mod intruder;
 mod jobs;
 mod repeater;
 mod rewrite;
+mod roles;
 mod service;
 mod sitemap;
 mod variables;

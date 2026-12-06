@@ -104,6 +104,7 @@ struct CrawlWork {
     max_depth: u32,
     well_known: bool,
     graphql: bool,
+    role: Option<String>,
     queue: VecDeque<Queued>,
     seen: HashSet<(Method, String)>,
     depth: HashMap<String, u32>,
@@ -328,6 +329,7 @@ impl JobWork for CrawlWork {
             target,
             request: request.into_bytes(),
             payloads: vec![format!("{label} {url}")],
+            role: self.role.clone(),
         })
     }
 
@@ -418,6 +420,9 @@ impl Krypton {
         limits: JobLimits,
         options: ClientOptions,
     ) -> Result<StartedJob> {
+        if let Some(role) = &spec.role {
+            self.role(actor, role)?;
+        }
         if spec.seeds.is_empty() {
             return Err(AppError::Invalid(
                 "give at least one URL to start from".into(),
@@ -438,6 +443,7 @@ impl Krypton {
             max_depth: spec.max_depth,
             well_known: spec.well_known,
             graphql: spec.graphql,
+            role: spec.role.clone(),
             queue: VecDeque::new(),
             seen: HashSet::new(),
             depth: HashMap::new(),

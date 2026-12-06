@@ -21,3 +21,4 @@ changes, add a new record that supersedes the old one.
 | [0013](0013-releases-and-updates.md) | Releases, signatures and updates | Accepted |
 | [0014](0014-job-engine-and-intruder.md) | Job engine and Intruder | Accepted |
 | [0015](0015-crawler.md) | Crawler | Accepted |
+| [0016](0016-roles-and-sessions.md) | Roles and sessions | Accepted |

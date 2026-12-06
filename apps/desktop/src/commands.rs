@@ -292,6 +292,7 @@ pub async fn check_url(
 // Repeater -----------------------------------------------------------------
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn send_request(
     target: String,
     request: String,
@@ -299,6 +300,7 @@ pub async fn send_request(
     raw: bool,
     tab: Option<String>,
     use_variables: bool,
+    role: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ExchangeDetail> {
     let app = state.app()?;
@@ -322,6 +324,7 @@ pub async fn send_request(
                 parent,
                 tab,
                 use_variables,
+                role: role.filter(|r| !r.is_empty()),
                 ..SendRequest::new(target, bytes)
             },
             &options,

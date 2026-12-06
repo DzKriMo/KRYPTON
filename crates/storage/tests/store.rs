@@ -54,7 +54,7 @@ fn create_open_and_refuse_overwrite() {
     let (dir, store) = project();
     let info = store.project().expect("project");
     assert_eq!(info.name, "test");
-    assert_eq!(info.schema_version, 8);
+    assert_eq!(info.schema_version, 9);
     drop(store);
 
     let reopened = Store::open(dir.path()).expect("open");

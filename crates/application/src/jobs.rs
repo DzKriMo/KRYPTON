@@ -44,6 +44,8 @@ pub(crate) struct Planned {
     pub request: Vec<u8>,
     /// What went into it, recorded with its result.
     pub payloads: Vec<String>,
+    /// The role to send it as, if any.
+    pub role: Option<String>,
 }
 
 /// Looks at a response and returns grep matches and extracts.
@@ -369,11 +371,15 @@ async fn send_one(
         target,
         request,
         payloads,
+        role,
     } = planned;
     match app
         .send(
             actor,
-            SendRequest::new(target, request),
+            SendRequest {
+                role,
+                ..SendRequest::new(target, request)
+            },
             options,
             Some(link),
         )

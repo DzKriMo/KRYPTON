@@ -55,6 +55,10 @@ server and a first desktop app. There is no crawler or scanner yet. See
 - **Crawler.** Follows links, `GET` forms, paths in scripts, robots.txt,
   sitemaps and OpenAPI documents from in-scope URLs and fills the site
   map. It never submits forms that post and skips logout links.
+- **Roles.** Named users to send as: headers, a cookie jar, values such
+  as tokens and CSRF fields kept from responses, and a login request that
+  runs again when a response shows the session ended. Repeater, Intruder
+  and the crawler can all send as a role.
 - **Jobs.** Intruder and the crawler run as jobs with a rate, a concurrency and a
   request limit the engine enforces. Jobs can be paused, resumed and
   cancelled from the desktop app or the CLI, whichever started them.
@@ -141,6 +145,11 @@ krypton diff <id> <other-id>
 # template.txt holds the request with the position marked: id=§1§
 krypton intruder --target http://app.local:8080 --template template.txt   --set numbers:1:500 --match admin --rate 20
 krypton jobs list
+
+# Send as a logged-in user: record a login, keep the password in a variable.
+krypton vars set password 'correct horse'
+krypton roles login-from alice <login-exchange-id>
+krypton send --target http://app.local:8080 --file request.txt --role alice
 
 # Crawl the application, two links deep, and see what it found.
 krypton crawl --seed http://app.local:8080/ --depth 2

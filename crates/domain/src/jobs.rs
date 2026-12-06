@@ -179,6 +179,9 @@ pub struct IntruderSpec {
     /// Send line endings exactly as typed instead of CRLF in the head.
     #[serde(default)]
     pub raw: bool,
+    /// Send every request as this role (ADR 0016).
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 /// Everything needed to run a crawl.
@@ -203,6 +206,9 @@ pub struct CrawlSpec {
     /// `/graphql`.
     #[serde(default)]
     pub graphql: bool,
+    /// Send every request as this role (ADR 0016).
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 fn default_depth() -> u32 {

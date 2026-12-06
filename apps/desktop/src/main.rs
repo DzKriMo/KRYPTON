@@ -9,6 +9,7 @@
 mod commands;
 mod jobs;
 mod repeater;
+mod roles;
 mod rules;
 mod state;
 mod updates;
@@ -78,6 +79,13 @@ fn main() {
             repeater::apply_inspector_edit,
             repeater::run_decoder,
             repeater::compare_texts,
+            roles::roles,
+            roles::save_role,
+            roles::remove_role,
+            roles::login_role,
+            roles::clear_role,
+            roles::reveal_role,
+            roles::role_login_from,
             jobs::start_intruder,
             jobs::start_crawl,
             jobs::crawl_spec,

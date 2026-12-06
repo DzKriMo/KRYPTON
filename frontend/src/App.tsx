@@ -14,6 +14,7 @@ import { ComparerPage } from "./features/ComparerPage";
 import { RulesPage } from "./features/RulesPage";
 import { IntruderPage, type IntruderSeed } from "./features/IntruderPage";
 import { CrawlerPage } from "./features/CrawlerPage";
+import { RolesPage } from "./features/RolesPage";
 
 type Page =
   | "dashboard"
@@ -25,6 +26,7 @@ type Page =
   | "repeater"
   | "intruder"
   | "crawler"
+  | "roles"
   | "decoder"
   | "comparer"
   | "rules"
@@ -40,6 +42,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "repeater", label: "Repeater" },
   { id: "intruder", label: "Intruder" },
   { id: "crawler", label: "Crawler" },
+  { id: "roles", label: "Roles" },
   { id: "decoder", label: "Decoder" },
   { id: "comparer", label: "Comparer" },
   { id: "rules", label: "Match and replace" },
@@ -130,6 +133,7 @@ export function App() {
         {page === "scope" && <ScopePage />}
         {page === "repeater" && <RepeaterPage seed={seed} />}
         {page === "intruder" && <IntruderPage seed={intruderSeed} />}
+        {page === "roles" && <RolesPage />}
         {page === "crawler" && <CrawlerPage onOpenSiteMap={() => setPage("sitemap")} />}
         {page === "decoder" && <DecoderPage />}
         {page === "comparer" && <ComparerPage />}

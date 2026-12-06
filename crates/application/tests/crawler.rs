@@ -85,6 +85,7 @@ fn spec(port: u16, max_depth: u32) -> CrawlSpec {
         exclude: default_exclude(),
         well_known: true,
         graphql: false,
+        role: None,
     }
 }
 

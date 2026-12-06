@@ -939,3 +939,16 @@ textarea.intruder-template {
   flex: 1;
   min-width: 0;
 }
+
+/* Roles */
+
+.role-editor {
+  height: auto;
+  padding: 12px;
+}
+
+.role-editor textarea.tool-input {
+  width: 100%;
+  min-height: 90px;
+  border: 1px solid var(--line);
+}

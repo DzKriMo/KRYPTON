@@ -10,7 +10,7 @@ use crate::store::{Store, StoreError, from_ms, to_ms};
 type Result<T> = std::result::Result<T, StoreError>;
 
 const TAB_COLUMNS: &str = "id, collection_id, name, target, request, raw, use_variables,
-    parent_id, open, position, updated_ms";
+    parent_id, open, position, updated_ms, role";
 
 fn parse_uuid(text: &str, what: &str) -> Result<Uuid> {
     text.parse()
@@ -29,6 +29,7 @@ struct RawTab {
     open: bool,
     position: u32,
     updated_ms: i64,
+    role: Option<String>,
 }
 
 impl RawTab {
@@ -45,6 +46,7 @@ impl RawTab {
             open: r.get(8)?,
             position: r.get(9)?,
             updated_ms: r.get(10)?,
+            role: r.get(11)?,
         })
     }
 
@@ -69,6 +71,7 @@ impl RawTab {
             open: self.open,
             position: self.position,
             updated_at: from_ms(self.updated_ms)?,
+            role: self.role,
         })
     }
 }
@@ -179,14 +182,14 @@ impl Store {
     pub fn save_repeater_tab(&self, tab: &RepeaterTab) -> Result<()> {
         self.lock().execute(
             "INSERT INTO repeater_tabs (id, collection_id, name, target, request, raw,
-                use_variables, parent_id, open, position, updated_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                use_variables, parent_id, open, position, updated_ms, role)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT (id) DO UPDATE SET
                 collection_id = excluded.collection_id, name = excluded.name,
                 target = excluded.target, request = excluded.request, raw = excluded.raw,
                 use_variables = excluded.use_variables, parent_id = excluded.parent_id,
                 open = excluded.open, position = excluded.position,
-                updated_ms = excluded.updated_ms",
+                updated_ms = excluded.updated_ms, role = excluded.role",
             params![
                 tab.id.to_string(),
                 tab.collection.map(|c| c.to_string()),
@@ -199,6 +202,7 @@ impl Store {
                 tab.open,
                 tab.position,
                 to_ms(tab.updated_at),
+                tab.role,
             ],
         )?;
         Ok(())

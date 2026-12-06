@@ -97,12 +97,15 @@ pub struct Overview {
 #[derive(Clone)]
 pub struct Krypton {
     store: Arc<Store>,
+    /// Held while a role logs in, so parallel sends log in once.
+    logins: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Krypton {
     pub fn init(dir: &Path, name: &str, actor: &Actor) -> Result<Self> {
         let app = Self {
             store: Arc::new(Store::create(dir, name)?),
+            logins: Arc::default(),
         };
         app.mark_site_map_current()?;
         app.audit(
@@ -117,6 +120,7 @@ impl Krypton {
     pub fn open(dir: &Path) -> Result<Self> {
         let app = Self {
             store: Arc::new(Store::open(dir)?),
+            logins: Arc::default(),
         };
         app.ensure_site_map()?;
         Ok(app)
@@ -124,6 +128,10 @@ impl Krypton {
 
     pub(crate) fn store(&self) -> &Store {
         &self.store
+    }
+
+    pub(crate) fn login_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.logins
     }
 
     pub(crate) fn store_arc(&self) -> Arc<Store> {

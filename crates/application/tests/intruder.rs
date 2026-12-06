@@ -86,6 +86,7 @@ fn spec(port: u16, from: i64, to: i64) -> IntruderSpec {
         grep_match: vec!["ITEM".into()],
         grep_extract: vec![r"item (\d+)".into()],
         raw: false,
+        role: None,
     }
 }
 

@@ -12,6 +12,7 @@ import { restoreLineEndings } from "../lib/text";
 import { DiffView } from "./DiffView";
 import { InspectorPanel } from "./InspectorPanel";
 import { MessageView } from "./MessageView";
+import { RoleSelect } from "./RoleSelect";
 
 function sendLabel(s: ExchangeSummary, index: number, total: number): string {
   const time = s.startedAt.slice(11, 19);
@@ -79,7 +80,7 @@ export function TabEditor({
     setError(null);
     try {
       setResult(
-        await api.sendRequest(tab.target, tab.request, tab.parent, tab.raw, tab.id, tab.useVariables),
+        await api.sendRequest(tab.target, tab.request, tab.parent, tab.raw, tab.id, tab.useVariables, tab.role),
       );
       setComparing(false);
       await loadHistory(false);
@@ -140,6 +141,7 @@ export function TabEditor({
             />
             Variables
           </label>
+          <RoleSelect value={tab.role} onChange={(role) => set({ role })} />
           <span className="grow" />
           <ViewToggle inspector={inspectRequest} onChange={setInspectRequest} />
           <select

@@ -10,6 +10,7 @@ mod jobs;
 mod migrations;
 mod repeater;
 mod rewrite;
+mod roles;
 mod sitemap;
 mod store;
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { RoleSelect } from "./RoleSelect";
 import { api, errorText, type CrawlSpec, type JobLimits, type JobRecord, type JobResult } from "../lib/api";
 
 const DEFAULT_EXCLUDE = "(?i)log-?out|sign-?out|log-?off";
@@ -17,6 +18,7 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
   const [exclude, setExclude] = useState(DEFAULT_EXCLUDE);
   const [wellKnown, setWellKnown] = useState(true);
   const [graphql, setGraphql] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
   const [limits, setLimits] = useState<JobLimits>({ requests_per_second: 10, concurrency: 4, max_requests: 10000 });
   const [jobs, setJobs] = useState<JobRecord[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -56,6 +58,7 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
     exclude: lines(exclude),
     well_known: wellKnown,
     graphql,
+    role,
   });
 
   const start = async () => {
@@ -88,6 +91,7 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
       setExclude(s.exclude.join("\n"));
       setWellKnown(s.well_known);
       setGraphql(s.graphql);
+      setRole(s.role);
       const job = jobs.find((j) => j.id === id);
       if (job) setLimits(job.limits);
     } catch (e) {
@@ -179,6 +183,7 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
             <input type="checkbox" checked={graphql} onChange={(e) => setGraphql(e.target.checked)} />
             GraphQL introspection
           </label>
+          <RoleSelect value={role} onChange={setRole} />
           <span className="grow" />
           <button onClick={() => void start()} disabled={lines(seeds).length === 0}>
             Start crawl

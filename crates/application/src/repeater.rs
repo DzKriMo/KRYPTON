@@ -69,6 +69,9 @@ pub struct SendRequest {
     /// Replace `{{name}}` with project variables first (ADR 0008). Not
     /// available to MCP clients.
     pub use_variables: bool,
+    /// Send as this role, with its headers and session (ADR 0016). Not
+    /// available to MCP clients.
+    pub role: Option<String>,
 }
 
 impl SendRequest {
@@ -80,6 +83,7 @@ impl SendRequest {
             parent: None,
             tab: None,
             use_variables: false,
+            role: None,
         }
     }
 }
@@ -218,6 +222,20 @@ impl Krypton {
     /// source, and is not audited on its own when allowed: the job is
     /// audited when it starts and ends (ADR 0014). Refusals still are.
     pub(crate) async fn send(
+        &self,
+        actor: &Actor,
+        request: SendRequest,
+        options: &ClientOptions,
+        job: Option<JobLink>,
+    ) -> Result<(ExchangeRecord, Option<Vec<u8>>), AppError> {
+        match request.role.clone() {
+            Some(role) => self.send_as(actor, &role, request, options, job).await,
+            None => self.send_once(actor, request, options, job).await,
+        }
+    }
+
+    /// One send with no role handling.
+    pub(crate) async fn send_once(
         &self,
         actor: &Actor,
         request: SendRequest,

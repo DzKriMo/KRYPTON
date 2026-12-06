@@ -36,6 +36,9 @@ pub struct RepeaterTab {
     pub position: u32,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+    /// The role the tab sends as, if any (ADR 0016).
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 /// A project variable, used as `{{name}}` in Repeater requests.

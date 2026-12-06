@@ -101,6 +101,32 @@ export interface IntruderSpec {
   grep_match: string[];
   grep_extract: string[];
   raw: boolean;
+  role: string | null;
+}
+
+export type ExtractFrom =
+  | { kind: "header"; name: string }
+  | { kind: "cookie"; name: string }
+  | { kind: "body"; pattern: string };
+
+/** Field names follow the domain types (snake_case). */
+export interface RoleDefinition {
+  name: string;
+  headers: string[];
+  login: { target: string; request: string; raw: boolean } | null;
+  extract: { name: string; from: ExtractFrom }[];
+  relogin: { statuses: number[]; body_match: string | null };
+}
+
+export interface Role {
+  definition: RoleDefinition;
+  state: {
+    /** Values are "(hidden)" unless the role was revealed. */
+    cookies: Record<string, string>;
+    values: Record<string, string>;
+    generation: number;
+    logged_in_at: string | null;
+  };
 }
 
 export interface CrawlSpec {
@@ -110,6 +136,7 @@ export interface CrawlSpec {
   exclude: string[];
   well_known: boolean;
   graphql: boolean;
+  role: string | null;
 }
 
 export interface JobLimits {
@@ -211,6 +238,7 @@ export interface RepeaterTab {
   open: boolean;
   position: number;
   updatedAt: string;
+  role: string | null;
 }
 
 export interface Collection {
@@ -463,8 +491,17 @@ export const api = {
     raw: boolean,
     tab: string | null = null,
     useVariables = false,
+    role: string | null = null,
   ) =>
-    invoke<ExchangeDetail>("send_request", { target, request, parent, raw, tab, useVariables }),
+    invoke<ExchangeDetail>("send_request", { target, request, parent, raw, tab, useVariables, role }),
+
+  roles: () => invoke<Role[]>("roles"),
+  saveRole: (definition: RoleDefinition) => invoke<Role>("save_role", { definition }),
+  removeRole: (name: string) => invoke<void>("remove_role", { name }),
+  loginRole: (name: string) => invoke<Role>("login_role", { name }),
+  clearRole: (name: string) => invoke<Role>("clear_role", { name }),
+  revealRole: (name: string) => invoke<Role>("reveal_role", { name }),
+  roleLoginFrom: (name: string, exchange: string) => invoke<Role>("role_login_from", { name, exchange }),
 
   repeaterWorkspace: () => invoke<Workspace>("repeater_workspace"),
   newRepeaterTab: (target: string, request: string, parent: string | null) =>

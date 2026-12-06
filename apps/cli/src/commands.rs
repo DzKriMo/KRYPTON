@@ -716,6 +716,7 @@ pub fn send(project: &Path, args: SendArgs) -> Result<()> {
         SendRequest {
             parent,
             use_variables: args.vars,
+            role: args.role,
             ..SendRequest::new(args.target, request)
         },
         &options,

@@ -13,6 +13,7 @@ import {
   type ResultSort,
 } from "../lib/api";
 import { MessageView } from "./MessageView";
+import { RoleSelect } from "./RoleSelect";
 
 /** Marks the start and end of a position in the template. */
 const MARKER = "§";
@@ -191,6 +192,7 @@ export function IntruderPage({ seed }: { seed: IntruderSeed | null }) {
   const [grepMatch, setGrepMatch] = useState("");
   const [grepExtract, setGrepExtract] = useState("");
   const [raw, setRaw] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
   const [limits, setLimits] = useState<JobLimits>({ requests_per_second: 10, concurrency: 4, max_requests: 10000 });
   const [jobs, setJobs] = useState<JobRecord[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -275,6 +277,7 @@ export function IntruderPage({ seed }: { seed: IntruderSeed | null }) {
     grep_match: lines(grepMatch),
     grep_extract: lines(grepExtract),
     raw,
+    role,
   });
 
   const start = async () => {
@@ -309,6 +312,7 @@ export function IntruderPage({ seed }: { seed: IntruderSeed | null }) {
       setGrepMatch(s.grep_match.join("\n"));
       setGrepExtract(s.grep_extract.join("\n"));
       setRaw(s.raw);
+      setRole(s.role);
       const job = jobs.find((j) => j.id === id);
       if (job) setLimits(job.limits);
     } catch (e) {
@@ -392,6 +396,7 @@ export function IntruderPage({ seed }: { seed: IntruderSeed | null }) {
           </span>
           <span className="muted">{ATTACKS.find((a) => a.id === attack)?.hint}</span>
           <span className="grow" />
+          <RoleSelect value={role} onChange={setRole} />
           <label className="check" title="Send line endings and Content-Length exactly as written">
             <input type="checkbox" checked={raw} onChange={(e) => setRaw(e.target.checked)} />
             Raw

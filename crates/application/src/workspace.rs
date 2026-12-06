@@ -87,6 +87,7 @@ impl Krypton {
             open: true,
             position: self.store().next_repeater_position()?,
             updated_at: OffsetDateTime::now_utc(),
+            role: None,
         };
         self.store().save_repeater_tab(&tab)?;
         Ok(tab)

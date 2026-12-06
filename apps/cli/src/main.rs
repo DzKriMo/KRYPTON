@@ -3,6 +3,7 @@
 mod commands;
 mod jobs;
 mod output;
+mod roles;
 mod rules;
 mod tools;
 
@@ -93,6 +94,9 @@ enum Command {
     /// Follow links, forms, scripts and API documents from in-scope URLs
     /// as a job. What it finds lands in history and the site map.
     Crawl(CrawlArgs),
+    /// Roles to send requests as: headers, a session and a login request.
+    #[command(subcommand)]
+    Roles(RolesCommand),
     /// Background jobs: list, inspect, pause, resume and cancel.
     #[command(subcommand)]
     Jobs(JobsCommand),
@@ -194,6 +198,9 @@ struct IntruderArgs {
     /// How many results to print at the end.
     #[arg(long, default_value_t = 50)]
     show: u32,
+    /// Send as this role, with its headers and session.
+    #[arg(long)]
+    role: Option<String>,
 }
 
 #[derive(Args)]
@@ -237,6 +244,41 @@ struct CrawlArgs {
     /// How many results to print at the end.
     #[arg(long, default_value_t = 50)]
     show: u32,
+    /// Send as this role, with its headers and session.
+    #[arg(long)]
+    role: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum RolesCommand {
+    /// List roles.
+    List,
+    /// Show a role's definition and session. Values are hidden unless
+    /// --reveal (audited).
+    Show {
+        name: String,
+        #[arg(long)]
+        reveal: bool,
+    },
+    /// Add a role with fixed headers, or replace its headers.
+    New {
+        name: String,
+        /// A header for every request, such as "Authorization: Bearer
+        /// {{token}}". Repeatable.
+        #[arg(long, value_name = "NAME: VALUE")]
+        header: Vec<String>,
+    },
+    /// Add or replace a role from a JSON definition.
+    Set { file: PathBuf },
+    /// Use a captured request as the role's login. Passwords can be put
+    /// back as {{variable}} with `krypton vars` and the role's JSON.
+    LoginFrom { name: String, exchange: String },
+    /// Run the role's login request now.
+    Login { name: String },
+    /// Forget the role's cookies and values.
+    Clear { name: String },
+    /// Delete a role.
+    Remove { name: String },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -583,6 +625,9 @@ struct SendArgs {
     /// Replace `{{name}}` with project variables before sending.
     #[arg(long)]
     vars: bool,
+    /// Send as this role, with its headers and session.
+    #[arg(long)]
+    role: Option<String>,
     /// Show credential headers instead of redacting them. Audited.
     #[arg(long)]
     reveal: bool,
@@ -685,6 +730,7 @@ fn main() -> anyhow::Result<()> {
         Command::Send(args) => commands::send(&cli.project, args),
         Command::Intruder(args) => jobs::intruder(&cli.project, args),
         Command::Crawl(args) => jobs::crawl(&cli.project, args),
+        Command::Roles(cmd) => roles::run(&cli.project, cmd),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),
         Command::Settings(cmd) => commands::settings(&cli.project, cmd),

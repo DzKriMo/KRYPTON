@@ -10,6 +10,7 @@ pub mod jobs;
 pub mod project;
 pub mod repeater;
 pub mod rewrite;
+pub mod roles;
 pub mod sitemap;
 pub mod websocket;
 
@@ -23,6 +24,7 @@ pub use jobs::{
 pub use project::ProjectInfo;
 pub use repeater::{RepeaterCollection, RepeaterTab, Variable, is_variable_name};
 pub use rewrite::{RewriteAction, RewriteRule, RuleTarget};
+pub use roles::{ExtractFrom, Extraction, LoginMacro, Relogin, Role, RoleDefinition, RoleState};
 pub use sitemap::{
     EndpointDetail, EndpointKey, EndpointParam, EndpointSummary, Observation, ParamLocation,
 };

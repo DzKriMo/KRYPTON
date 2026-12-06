@@ -36,6 +36,8 @@ pub struct TabView {
     /// Ignored when saving; the app sets it.
     #[serde(default)]
     pub updated_at: String,
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 impl From<RepeaterTab> for TabView {
@@ -52,6 +54,7 @@ impl From<RepeaterTab> for TabView {
             open: t.open,
             position: t.position,
             updated_at: t.updated_at.format(&Rfc3339).unwrap_or_default(),
+            role: t.role,
         }
     }
 }
@@ -72,6 +75,7 @@ impl TryFrom<TabView> for RepeaterTab {
             open: t.open,
             position: t.position,
             updated_at: time::OffsetDateTime::now_utc(),
+            role: t.role.filter(|r| !r.is_empty()),
         })
     }
 }

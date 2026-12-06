@@ -17,6 +17,7 @@ actor recorded as `desktop`.
 | Repeater | Tabs of raw requests saved in the project, collections, variables, send history and side by side diff |
 | Intruder | Fill marked positions in a request from payload sets, run it as a job with limits, and sort and filter the results |
 | Crawler | Crawl from in-scope URLs to fill the site map, as a job with limits |
+| Roles | Users to send as, with headers, a session and a login request |
 | Decoder | Run text through encode and decode steps and see each result |
 | Comparer | Compare two texts as lines, bytes or JSON, with ignore rules |
 | Match and replace | Rules that change proxied requests and responses |
@@ -182,6 +183,25 @@ URLs matching an exclude pattern are skipped, and the default skips
 logout links. **Well-known files** asks each origin for robots.txt,
 sitemap.xml and common OpenAPI paths. **GraphQL introspection** sends one
 read-only query to each path ending in `/graphql`.
+
+## Roles
+
+A role is one user of the application you are testing. Give it headers
+for every request, a login request, and values to keep from responses.
+**Use as login** takes a captured login request from history; put the
+password back as `{{password}}` and keep it in a project variable.
+
+Pick a role in a Repeater tab, in Intruder or in the crawler to send as
+it. The role's headers replace any of the same name, its cookies are
+added to the request, and `{{name}}` is replaced with its values. Cookies
+the application sets, and values matched by the role's rules (a token in a
+header, a CSRF field in a form), are kept for the next request.
+
+A role with a login request logs in before its first send. When a
+response has one of the role's relogin statuses (401 unless you change
+it), or matches its relogin pattern, the role logs in again and the
+request is sent once more. **Clear session** forgets cookies and values.
+Their contents are hidden until you press **Reveal**, which is audited.
 
 ## WebSockets
 

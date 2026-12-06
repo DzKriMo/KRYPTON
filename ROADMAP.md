@@ -67,7 +67,8 @@ Goal: a manual engagement without needing another proxy.
 - [x] Crawler with API discovery (OpenAPI, GraphQL, JavaScript)
       ([ADR 0015](docs/decisions/0015-crawler.md))
 - [ ] Headless browser for pages that build their links at run time
-- [ ] Session handling: login macros, token refresh, multiple roles
+- [x] Session handling: login macros, token refresh, multiple roles
+      ([ADR 0016](docs/decisions/0016-roles-and-sessions.md))
 - [ ] Access-control testing: replay traffic as each role and diff the
       results
 

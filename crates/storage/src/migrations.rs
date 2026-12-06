@@ -224,6 +224,16 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (job_id, seq)
     );
     "#,
+    // Version 9: roles to send requests as, and the role a Repeater tab
+    // sends as (ADR 0016).
+    r#"
+    CREATE TABLE roles (
+        name        TEXT PRIMARY KEY,
+        definition  TEXT NOT NULL,
+        state       TEXT NOT NULL
+    );
+    ALTER TABLE repeater_tabs ADD COLUMN role TEXT;
+    "#,
 ];
 
 /// The schema version this build writes.
