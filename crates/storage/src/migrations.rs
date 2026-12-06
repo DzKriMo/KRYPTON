@@ -174,6 +174,19 @@ const MIGRATIONS: &[&str] = &[
         value  TEXT NOT NULL
     );
     "#,
+    // Version 7: match-and-replace rules, and on each exchange the response
+    // as the server sent it and the rules that changed it (ADR 0011).
+    r#"
+    ALTER TABLE exchanges ADD COLUMN original_response_blob TEXT;
+    ALTER TABLE exchanges ADD COLUMN original_response_size INTEGER;
+    ALTER TABLE exchanges ADD COLUMN rewrites TEXT;
+
+    CREATE TABLE rewrite_rules (
+        id        TEXT    PRIMARY KEY,
+        position  INTEGER NOT NULL,
+        spec      TEXT    NOT NULL
+    );
+    "#,
 ];
 
 /// The schema version this build writes.

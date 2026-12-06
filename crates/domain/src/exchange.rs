@@ -77,6 +77,13 @@ pub struct ExchangeRecord {
     pub response_blob: Option<BlobId>,
     pub response_size: Option<u64>,
     pub response_truncated: bool,
+    /// What the server sent, when match-and-replace rules changed the
+    /// response before the client got it.
+    pub original_response_blob: Option<BlobId>,
+    pub original_response_size: Option<u64>,
+    /// Match-and-replace rules that changed this exchange, and notes about
+    /// rules that could not apply.
+    pub rewrites: Vec<String>,
     pub status_code: Option<u16>,
     #[serde(with = "time::serde::rfc3339")]
     pub started_at: OffsetDateTime,

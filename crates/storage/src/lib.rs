@@ -8,6 +8,7 @@
 mod blobs;
 mod migrations;
 mod repeater;
+mod rewrite;
 mod sitemap;
 mod store;
 

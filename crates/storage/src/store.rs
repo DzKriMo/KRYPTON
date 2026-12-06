@@ -186,9 +186,10 @@ impl Store {
                 request_blob, request_size, request_truncated,
                 response_blob, response_size, response_truncated,
                 status_code, started_at_ms, duration_ms, in_scope, error, parent_id,
-                original_request_blob, original_request_size
+                original_request_blob, original_request_size,
+                original_response_blob, original_response_size, rewrites
             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-                ?20, ?21)",
+                ?20, ?21, ?22, ?23, ?24)",
             params![
                 rec.id.to_string(),
                 rec.source.as_str(),
@@ -211,6 +212,12 @@ impl Store {
                 rec.parent.map(|p| p.to_string()),
                 rec.original_request_blob.map(|b| b.to_string()),
                 rec.original_request_size.map(to_i64).transpose()?,
+                rec.original_response_blob.map(|b| b.to_string()),
+                rec.original_response_size.map(to_i64).transpose()?,
+                (!rec.rewrites.is_empty())
+                    .then(|| serde_json::to_string(&rec.rewrites))
+                    .transpose()
+                    .map_err(|e| StoreError::Corrupt(e.to_string()))?,
             ],
         )?;
         Ok(())
@@ -458,7 +465,8 @@ const EXCHANGE_COLUMNS: &str = "id, source, method, url, host, port, protocol,
     request_blob, request_size, request_truncated,
     response_blob, response_size, response_truncated,
     status_code, started_at_ms, duration_ms, in_scope, error, parent_id,
-    original_request_blob, original_request_size";
+    original_request_blob, original_request_size,
+    original_response_blob, original_response_size, rewrites";
 
 /// A row as SQLite returns it, before ids and enums are validated.
 struct RawExchange {
@@ -483,6 +491,9 @@ struct RawExchange {
     parent_id: Option<String>,
     original_request_blob: Option<String>,
     original_request_size: Option<i64>,
+    original_response_blob: Option<String>,
+    original_response_size: Option<i64>,
+    rewrites: Option<String>,
 }
 
 impl RawExchange {
@@ -509,6 +520,9 @@ impl RawExchange {
             parent_id: r.get(18)?,
             original_request_blob: r.get(19)?,
             original_request_size: r.get(20)?,
+            original_response_blob: r.get(21)?,
+            original_response_size: r.get(22)?,
+            rewrites: r.get(23)?,
         })
     }
 
@@ -533,6 +547,17 @@ impl RawExchange {
             response_blob: self.response_blob.as_deref().map(parse_id).transpose()?,
             response_size: self.response_size.map(to_u64).transpose()?,
             response_truncated: self.response_truncated,
+            original_response_blob: self
+                .original_response_blob
+                .as_deref()
+                .map(parse_id)
+                .transpose()?,
+            original_response_size: self.original_response_size.map(to_u64).transpose()?,
+            rewrites: match self.rewrites {
+                None => Vec::new(),
+                Some(json) => serde_json::from_str(&json)
+                    .map_err(|e| StoreError::Corrupt(format!("rewrites list: {e}")))?,
+            },
             status_code: self.status_code,
             started_at: from_ms(self.started_at_ms)?,
             duration_ms: self.duration_ms.map(to_u64).transpose()?,
