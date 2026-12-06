@@ -188,13 +188,14 @@ jobs:
             --config "$RUNNER_TEMP/release-config.json" ${{ matrix.args }}
       - name: Collect the installers
         shell: bash
+        # The bundler keeps its own linuxdeploy AppImages next to ours.
         run: |
           mkdir -p dist
           find apps/desktop/target -path '*/release/bundle/*' -type f \( \
             -name '*.AppImage' -o -name '*.AppImage.sig' -o -name '*.deb' \
             -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \
             -o -name '*.msi' -o -name '*.msi.sig' -o -name '*-setup.exe' -o -name '*-setup.exe.sig' \
-            \) -exec cp {} dist/ \;
+            \) ! -name 'linuxdeploy*' -exec cp {} dist/ \;
           ls -l dist
       - uses: actions/upload-artifact@v4
         with:
