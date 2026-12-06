@@ -168,6 +168,14 @@ audit log.
 The desktop app only listens on loopback addresses. To expose the proxy to
 other machines, use the CLI with `--allow-remote`.
 
+## Updates
+
+Builds from releases made with an updater key show **Check for updates**
+on the Dashboard. Nothing is checked or installed until you press it. An
+update is installed only if its signature matches the key built into the
+app, and the app restarts afterwards. Builds without a key, such as your
+own, say so and point to the releases page.
+
 ## Requirements
 
 - Rust 1.85 or newer and Node.js 20 or newer.

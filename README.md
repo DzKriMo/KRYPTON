@@ -64,6 +64,14 @@ server and a first desktop app. There is no crawler or scanner yet. See
   target validation, captured traffic, the site map and WebSocket messages. Two more tools send requests,
   but only after a person allows it for the project.
 
+## Installing
+
+Releases on GitHub have desktop installers (AppImage and deb, DMG, MSI
+and setup program) and CLI archives for Linux, macOS and Windows, with
+`SHA256SUMS` and build provenance attestations. See
+[docs/releasing.md](docs/releasing.md#verifying-a-download) for how to
+check a download.
+
 ## Building
 
 You need a stable Rust toolchain (1.85 or newer).

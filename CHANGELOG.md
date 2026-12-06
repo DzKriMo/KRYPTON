@@ -7,6 +7,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Release workflow: tagging a version builds CLI archives and desktop
+  installers for Linux, macOS and Windows into a draft GitHub release,
+  with SHA256SUMS and build provenance attestations. macOS notarization,
+  Windows Authenticode and update signing switch on when their secrets
+  are set (docs/releasing.md).
+- Desktop updates: builds made with an updater key can check for and
+  install a newer signed release from the Dashboard, only when asked.
 - Intercepting responses: with "Responses too" in the hold rules, the
   response to each held-worthy request is held as well and can be edited,
   forwarded or dropped. History keeps the server's original response.
