@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::capture::ProxyRecorder;
 use crate::intercept::{InterceptMode, ScopeInterception};
+use crate::plugins::PluginHost;
 
 /// Headers whose values are hidden unless the caller explicitly asks to
 /// see them.
@@ -99,12 +100,15 @@ pub struct Krypton {
     store: Arc<Store>,
     /// Held while a role logs in, so parallel sends log in once.
     logins: Arc<tokio::sync::Mutex<()>>,
+    plugins: Arc<PluginHost>,
 }
 
 impl Krypton {
     pub fn init(dir: &Path, name: &str, actor: &Actor) -> Result<Self> {
+        let store = Arc::new(Store::create(dir, name)?);
         let app = Self {
-            store: Arc::new(Store::create(dir, name)?),
+            plugins: Arc::new(PluginHost::new(Arc::clone(&store))),
+            store,
             logins: Arc::default(),
         };
         app.mark_site_map_current()?;
@@ -118,8 +122,10 @@ impl Krypton {
     /// Opens a project. If the site map index is missing or was built by
     /// older rules, it is rebuilt from history first (ADR 0007).
     pub fn open(dir: &Path) -> Result<Self> {
+        let store = Arc::new(Store::open(dir)?);
         let app = Self {
-            store: Arc::new(Store::open(dir)?),
+            plugins: Arc::new(PluginHost::new(Arc::clone(&store))),
+            store,
             logins: Arc::default(),
         };
         app.ensure_site_map()?;
@@ -137,6 +143,10 @@ impl Krypton {
 
     pub(crate) fn login_lock(&self) -> &tokio::sync::Mutex<()> {
         &self.logins
+    }
+
+    pub(crate) fn plugin_host(&self) -> &PluginHost {
+        &self.plugins
     }
 
     pub(crate) fn store_arc(&self) -> Arc<Store> {
@@ -278,7 +288,10 @@ impl Krypton {
 
     /// A sink that stores what the proxy captures in this project.
     pub fn capture_sink(&self) -> Arc<dyn CaptureSink> {
-        Arc::new(ProxyRecorder::new(Arc::clone(&self.store)))
+        Arc::new(ProxyRecorder::new(
+            Arc::clone(&self.store),
+            Arc::clone(&self.plugins),
+        ))
     }
 
     /// Decides which HTTPS tunnels the proxy decrypts, using this

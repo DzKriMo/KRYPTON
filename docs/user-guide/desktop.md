@@ -269,6 +269,12 @@ predicted. Only GET, HEAD and OPTIONS requests are tested unless you tick
 JSON. Credentials and secrets are redacted. Tick **Messages** to embed
 the requests and responses behind the evidence.
 
+**Plugins** on the Dashboard adds passive checks written as
+WebAssembly modules (see `docs/plugins.md`). Enter a plugin folder and
+choose **Check** to see what it is and what it asks to see; **Grant and
+install** installs it with those permissions. Plugins run on in-scope
+traffic as it is captured and can be turned off or removed here.
+
 **History** on the Dashboard sets how long traffic is kept: older than
 some days, out-of-scope traffic sooner, or at most some number of
 exchanges. Saving shows what applying it would remove; **Remove now**

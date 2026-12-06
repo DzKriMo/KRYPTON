@@ -278,6 +278,17 @@ const MIGRATIONS: &[&str] = &[
         created_ms  INTEGER NOT NULL
     );
     "#,
+    // Version 13: installed plugins (ADR 0026).
+    r#"
+    CREATE TABLE plugins (
+        id            TEXT    PRIMARY KEY,
+        manifest      TEXT    NOT NULL,
+        sha256        TEXT    NOT NULL,
+        enabled       INTEGER NOT NULL,
+        installed_by  TEXT    NOT NULL,
+        installed_ms  INTEGER NOT NULL
+    );
+    "#,
 ];
 
 /// The schema version this build writes.

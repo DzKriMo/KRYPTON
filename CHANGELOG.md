@@ -7,6 +7,14 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- WebAssembly plugins (ADR 0026): passive checks as modules that import
+  nothing, run in a fresh sandboxed instance per exchange with fuel and
+  memory limits, and see only what a person granted at install
+  (`krypton plugins`, desktop Dashboard). Installed modules are pinned
+  by hash. `docs/plugins.md` explains how to write one, and
+  `examples/plugins/debug-headers` is one in Rust. Project schema
+  version 13.
+
 - Holding WebSocket messages in flight (ADR 0025): with "WebSocket
   messages" ticked in the intercept rules, text and binary messages in
   both directions are held whole on connections the rules pick, to be

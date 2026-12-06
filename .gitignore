@@ -3,3 +3,4 @@
 .env
 .claude/
 .vite/
+examples/plugins/*/target/

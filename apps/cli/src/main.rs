@@ -8,6 +8,7 @@ mod history;
 mod jobs;
 mod oast;
 mod output;
+mod plugins;
 mod report;
 mod roles;
 mod rules;
@@ -133,6 +134,10 @@ enum Command {
     /// How long captured traffic is kept, and removing what is older.
     #[command(subcommand)]
     History(HistoryCommand),
+    /// WebAssembly plugins that add passive checks, each seeing only what
+    /// it was granted.
+    #[command(subcommand)]
+    Plugins(PluginsCommand),
     /// Export a project to a folder of JSON files, redacted, or import one.
     #[command(subcommand)]
     Project(ProjectCommand),
@@ -888,6 +893,36 @@ enum HistoryCommand {
 }
 
 #[derive(Subcommand)]
+enum PluginsCommand {
+    /// List installed plugins.
+    List,
+    /// Show a plugin folder's manifest and what it asks to see, without
+    /// installing it.
+    Inspect {
+        dir: PathBuf,
+    },
+    /// Install a plugin from a folder with plugin.toml and plugin.wasm.
+    Install {
+        dir: PathBuf,
+        /// Permissions you grant, comma separated, which must match what
+        /// the plugin asks for: request-head, request-body, response-head,
+        /// response-body, credentials.
+        #[arg(long, value_delimiter = ',')]
+        grant: Vec<String>,
+    },
+    Enable {
+        id: String,
+    },
+    Disable {
+        id: String,
+    },
+    /// Uninstall a plugin. Its findings stay.
+    Remove {
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum ProjectCommand {
     /// Write the project's scope, traffic, findings and hypotheses to a new
     /// folder. Roles, variables, rules and the audit log are left out.
@@ -1106,6 +1141,7 @@ fn main() -> anyhow::Result<()> {
         Command::Report(args) => report::report(&cli.project, args),
         Command::Project(cmd) => report::project(&cli.project, cmd),
         Command::History(cmd) => history::run(&cli.project, cmd),
+        Command::Plugins(cmd) => plugins::run(&cli.project, cmd),
         Command::Access(cmd) => jobs::access(&cli.project, cmd),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),

@@ -2,8 +2,9 @@
 //! server for blind checks (ADR 0020).
 
 use krypton_application::{
-    CallbackPoll, ExportManifest, ExportOptions, PassiveScan, PruneSummary, Redactor,
-    ReportOptions, RetentionPolicy, render_html, render_markdown,
+    CallbackPoll, ExportManifest, ExportOptions, Krypton, PassiveScan, PluginInfo, PluginManifest,
+    PluginPermission, PruneSummary, Redactor, ReportOptions, RetentionPolicy, render_html,
+    render_markdown,
 };
 use krypton_domain::{CallbackConfig, Finding, FindingQuery};
 use tauri::State;
@@ -212,4 +213,44 @@ pub async fn prune_history(dry_run: bool, state: State<'_, AppState>) -> Result<
         .map_err(text)?
         .ok_or("set a retention policy first")?;
     app.prune_history(&ACTOR, &policy, dry_run).map_err(text)
+}
+
+#[tauri::command]
+pub async fn plugins(state: State<'_, AppState>) -> Result<Vec<PluginInfo>> {
+    state.app()?.plugins().map_err(text)
+}
+
+/// A plugin folder's manifest, read and checked but not installed.
+#[tauri::command]
+pub async fn inspect_plugin(dir: String) -> Result<PluginManifest> {
+    Krypton::inspect_plugin(std::path::Path::new(dir.trim())).map_err(text)
+}
+
+#[tauri::command]
+pub async fn install_plugin(
+    dir: String,
+    grant: Vec<PluginPermission>,
+    state: State<'_, AppState>,
+) -> Result<PluginInfo> {
+    state
+        .app()?
+        .install_plugin(&ACTOR, std::path::Path::new(dir.trim()), &grant)
+        .map_err(text)
+}
+
+#[tauri::command]
+pub async fn set_plugin_enabled(
+    id: String,
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    state
+        .app()?
+        .set_plugin_enabled(&ACTOR, &id, enabled)
+        .map_err(text)
+}
+
+#[tauri::command]
+pub async fn remove_plugin(id: String, state: State<'_, AppState>) -> Result<()> {
+    state.app()?.remove_plugin(&ACTOR, &id).map_err(text)
 }

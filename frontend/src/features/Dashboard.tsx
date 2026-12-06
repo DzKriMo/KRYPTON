@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { api, errorText, type McpSendPolicy, type Overview, type UpdateInfo } from "../lib/api";
+import {
+  api,
+  errorText,
+  type McpSendPolicy,
+  type Overview,
+  type PluginInfo,
+  type PluginManifest,
+  type UpdateInfo,
+} from "../lib/api";
 
 export function Dashboard({
   overview,
@@ -51,11 +59,107 @@ export function Dashboard({
           {policy === "in_scope" ? "Turn MCP sending off" : "Allow MCP sending"}
         </button>
       </div>
+      <Plugins />
       <History />
       <ExportProject />
       <Updates />
       {error && <div className="banner error">{error}</div>}
     </section>
+  );
+}
+
+const PERMISSIONS: Record<string, string> = {
+  "request-head": "request line and headers",
+  "request-body": "request bodies",
+  "response-head": "status line and response headers",
+  "response-body": "response bodies",
+  credentials: "cookies, tokens and other credentials, unredacted",
+};
+
+/** WebAssembly plugins that add passive checks. */
+function Plugins() {
+  const [list, setList] = useState<PluginInfo[]>([]);
+  const [dir, setDir] = useState("");
+  const [candidate, setCandidate] = useState<PluginManifest | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const load = () => api.plugins().then(setList, (e) => setMessage(errorText(e)));
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const run = async (action: () => Promise<unknown>, done?: string) => {
+    try {
+      await action();
+      setMessage(done ?? null);
+      void load();
+    } catch (e) {
+      setMessage(errorText(e));
+    }
+  };
+
+  const check = () =>
+    api.inspectPlugin(dir).then(
+      (m) => {
+        setCandidate(m);
+        setMessage(null);
+      },
+      (e) => setMessage(errorText(e)),
+    );
+
+  return (
+    <>
+      <h3>Plugins</h3>
+      <div className="card">
+        {list.length === 0 && <p className="muted small">No plugins installed.</p>}
+        {list.map((p) => (
+          <div key={p.manifest.id} className="row wrap">
+            <strong>{p.manifest.name}</strong>
+            <span className="muted small">
+              {p.manifest.version}, sees {p.manifest.permissions.join(", ") || "nothing"}
+            </span>
+            <span className="grow" />
+            <button className="subtle" onClick={() => void run(() => api.setPluginEnabled(p.manifest.id, !p.enabled))}>
+              {p.enabled ? "Turn off" : "Turn on"}
+            </button>
+            <button className="subtle danger" onClick={() => void run(() => api.removePlugin(p.manifest.id))}>
+              Remove
+            </button>
+          </div>
+        ))}
+        <div className="row wrap">
+          <input className="grow" placeholder="Plugin folder, with plugin.toml and plugin.wasm" value={dir} onChange={(e) => setDir(e.target.value)} />
+          <button className="subtle" disabled={dir.trim() === ""} onClick={() => void check()}>
+            Check
+          </button>
+        </div>
+        {candidate && (
+          <div className="pad">
+            <p>
+              <strong>{candidate.name}</strong> {candidate.version} by {candidate.author}: {candidate.description}
+            </p>
+            <p className="small">It asks to see:</p>
+            <ul className="small">
+              {candidate.permissions.length === 0 && <li>nothing but the URL, method and status</li>}
+              {candidate.permissions.map((p) => (
+                <li key={p}>{PERMISSIONS[p] ?? p}</li>
+              ))}
+            </ul>
+            <button
+              onClick={() =>
+                void run(async () => {
+                  await api.installPlugin(dir, candidate.permissions);
+                  setCandidate(null);
+                }, "Installed. It runs on in-scope traffic as it is captured.")
+              }
+            >
+              Grant and install
+            </button>
+          </div>
+        )}
+        {message && <p className="small">{message}</p>}
+      </div>
+    </>
   );
 }
 

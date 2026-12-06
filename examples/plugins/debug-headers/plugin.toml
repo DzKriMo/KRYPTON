@@ -1,0 +1,14 @@
+id = "debug-headers"
+name = "Debug headers"
+version = "0.1.0"
+description = "Finds response headers that show a framework's debug tooling is switched on."
+author = "DzKriMo"
+license = "Apache-2.0"
+api = 1
+kind = "passive-check"
+# Only the status line and response headers are needed.
+permissions = ["response-head"]
+
+[limits]
+fuel = 5000000
+memory_mb = 4

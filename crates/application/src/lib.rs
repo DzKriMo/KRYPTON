@@ -16,6 +16,7 @@ mod inspector;
 mod intercept;
 mod intruder;
 mod jobs;
+mod plugins;
 mod repeater;
 mod report;
 mod retention;
@@ -44,11 +45,13 @@ pub use intercept::InterceptMode;
 pub use intruder::{Attack, MARKER, Template};
 pub use jobs::{MAX_LIMITS, MCP_LIMITS, StartedJob, clamp_limits};
 pub use krypton_codec as codec;
+pub use krypton_plugins::{Manifest as PluginManifest, Permission as PluginPermission};
 pub use krypton_proxy::client::ClientOptions;
 pub use krypton_proxy::{
     HeldKind, HeldRequest, ProxyCredentials, UpstreamKind, UpstreamProxy, WebSocketRegistry,
 };
 pub use krypton_storage::{ResultOrder, ResultQuery};
+pub use plugins::PluginInfo;
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
 pub use report::{
     REPORT_FORMAT, Redactor, Report, ReportEvidence, ReportFinding, ReportOptions, render_html,

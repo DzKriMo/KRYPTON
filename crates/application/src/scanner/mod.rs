@@ -21,6 +21,7 @@ use tracing::warn;
 use uuid::Uuid;
 
 use crate::jobs::{JobPlan, JobWork, Settle, StartedJob};
+use crate::plugins::PluginHost;
 use crate::service::{AppError, Krypton};
 use crate::sitemap::ExchangeView;
 
@@ -29,9 +30,11 @@ type Result<T> = std::result::Result<T, AppError>;
 /// Runs the passive checks over one in-scope exchange and records what
 /// they see. Returns how many new findings it made. Failures are logged;
 /// the exchange itself is already stored.
-pub(crate) fn passive(store: &Store, view: &ExchangeView<'_>) -> u64 {
+pub(crate) fn passive(store: &Store, plugins: &PluginHost, view: &ExchangeView<'_>) -> u64 {
     let mut new = 0;
-    for sighting in passive::check(view) {
+    let mut sightings = passive::check(view);
+    sightings.extend(plugins.check(view));
+    for sighting in sightings {
         match store.record_finding(&sighting) {
             Ok((_, true)) => new += 1,
             Ok(_) => {}
@@ -233,6 +236,7 @@ impl Krypton {
                 scan.exchanges += 1;
                 scan.new_findings += passive(
                     store,
+                    self.plugin_host(),
                     &ExchangeView {
                         exchange: record.id,
                         method: &record.method,

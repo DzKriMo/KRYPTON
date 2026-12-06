@@ -7,6 +7,7 @@ use krypton_proxy::{
 use krypton_storage::{Store, StoreError};
 use tracing::{debug, error};
 
+use crate::plugins::PluginHost;
 use crate::scanner;
 use crate::sitemap::{self, ExchangeView};
 
@@ -14,11 +15,12 @@ use crate::sitemap::{self, ExchangeView};
 /// policy that is current when the exchange finishes.
 pub struct ProxyRecorder {
     store: Arc<Store>,
+    plugins: Arc<PluginHost>,
 }
 
 impl ProxyRecorder {
-    pub fn new(store: Arc<Store>) -> Self {
-        Self { store }
+    pub(crate) fn new(store: Arc<Store>, plugins: Arc<PluginHost>) -> Self {
+        Self { store, plugins }
     }
 
     fn store_exchange(&self, ex: CapturedExchange) -> Result<ExchangeRecord, StoreError> {
@@ -91,7 +93,7 @@ impl ProxyRecorder {
         };
         sitemap::index(&self.store, &view);
         if in_scope {
-            scanner::passive(&self.store, &view);
+            scanner::passive(&self.store, &self.plugins, &view);
         }
         Ok(record)
     }

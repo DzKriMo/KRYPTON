@@ -11,6 +11,7 @@ mod callbacks;
 mod findings;
 mod jobs;
 mod migrations;
+mod plugins;
 mod repeater;
 mod retention;
 mod rewrite;
@@ -19,6 +20,7 @@ mod sitemap;
 mod store;
 
 pub use jobs::{ResultOrder, ResultQuery};
+pub use plugins::PluginRow;
 pub use retention::{PruneRule, Pruned};
 pub use sitemap::{MAX_PARAMS_PER_ENDPOINT, MAX_URLS_PER_ENDPOINT};
 pub use store::{Store, StoreError};

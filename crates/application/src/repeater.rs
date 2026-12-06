@@ -320,7 +320,7 @@ impl Krypton {
             response: sent.response.as_ref().map(|r| r.bytes.as_slice()),
         };
         sitemap::index(store, &view);
-        scanner::passive(store, &view);
+        scanner::passive(store, self.plugin_host(), &view);
 
         if let Some(tab) = request.tab {
             store.add_repeater_send(tab, record.id)?;

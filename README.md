@@ -74,6 +74,10 @@ server and a first desktop app. There is no crawler or scanner yet. See
 - **Reports and exports that leave credentials behind.** Markdown, HTML
   or JSON reports and whole-project exports, with cookies, tokens, keys
   and passwords redacted on the way out.
+- **Plugins that see only what you grant.** Passive checks as
+  WebAssembly modules with no access to files or the network, and only
+  the parts of each exchange you allowed; see
+  [docs/plugins.md](docs/plugins.md).
 - **Assessments as code.** A TOML file runs a whole test headless in CI
   and fails the build only on new findings; see
   [docs/assessments.md](docs/assessments.md).

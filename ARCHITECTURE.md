@@ -63,6 +63,11 @@ proxy and exposes every operation clients need.
 Inspector's lenient parser and span-preserving edits, JWT decoding and
 encodings. It never decides how traffic is relayed (ADR 0009).
 
+**plugins** loads and runs WebAssembly plugins: it checks a module
+imports nothing, and runs each call in a fresh wasmi instance with fuel
+and memory limits. The application decides what each plugin sees
+(ADR 0026).
+
 **oast** is the callback server for blind checks: an HTTP and DNS
 listener that records anything carrying a probe id, read back with a
 token. It depends on no other KRYPTON crate, so it can run alone on a

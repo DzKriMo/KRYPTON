@@ -31,3 +31,4 @@ changes, add a new record that supersedes the old one.
 | [0023](0023-assessments-as-code.md) | Assessments as code | Accepted |
 | [0024](0024-history-retention.md) | History retention | Accepted |
 | [0025](0025-holding-websocket-messages.md) | Holding WebSocket messages | Accepted |
+| [0026](0026-wasm-plugins.md) | WebAssembly plugins with declared permissions | Accepted |

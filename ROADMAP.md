@@ -93,7 +93,8 @@ Goal: a manual engagement without needing another proxy.
 - [x] Assessments as code, run headless in CI with finding diffs
       ([ADR 0023](docs/decisions/0023-assessments-as-code.md))
 - [ ] Shared projects for teams
-- [ ] WASM plugins with declared permissions
+- [x] WASM plugins with declared permissions
+      ([ADR 0026](docs/decisions/0026-wasm-plugins.md))
 - [x] Reports in Markdown, HTML and JSON with redaction
       ([ADR 0022](docs/decisions/0022-reports-and-export.md))
 

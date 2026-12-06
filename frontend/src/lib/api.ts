@@ -152,6 +152,28 @@ export interface Finding {
   last_seen: string;
 }
 
+/** A WebAssembly plugin's manifest (ADR 0026). */
+export interface PluginManifest {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  license: string;
+  api: number;
+  kind: string;
+  permissions: string[];
+  limits: { fuel: number; memory_mb: number };
+}
+
+export interface PluginInfo {
+  manifest: PluginManifest;
+  sha256: string;
+  enabled: boolean;
+  installed_by: string;
+  installed_at: string;
+}
+
 /** How much history a project keeps (ADR 0024). */
 export interface RetentionPolicy {
   max_age_days: number | null;
@@ -615,6 +637,11 @@ export const api = {
   setRetentionPolicy: (policy: RetentionPolicy | null) => invoke<void>("set_retention_policy", { policy }),
   pruneHistory: (dryRun: boolean) =>
     invoke<{ exchanges: number; kept: number; bytes: number; stray_files: number }>("prune_history", { dryRun }),
+  plugins: () => invoke<PluginInfo[]>("plugins"),
+  inspectPlugin: (dir: string) => invoke<PluginManifest>("inspect_plugin", { dir }),
+  installPlugin: (dir: string, grant: string[]) => invoke<PluginInfo>("install_plugin", { dir, grant }),
+  setPluginEnabled: (id: string, enabled: boolean) => invoke<void>("set_plugin_enabled", { id, enabled }),
+  removePlugin: (id: string) => invoke<void>("remove_plugin", { id }),
   testPlans: () => invoke<PlanView[]>("test_plans"),
   decidePlan: (planId: string, approve: boolean) => invoke<PlanView>("decide_plan", { planId, approve }),
   hypotheses: () => invoke<Hypothesis[]>("hypotheses"),
