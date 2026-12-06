@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errorText, type McpSendPolicy, type Overview } from "../lib/api";
+import { api, errorText, type McpSendPolicy, type Overview, type UpdateInfo } from "../lib/api";
 
 export function Dashboard({
   overview,
@@ -51,8 +51,58 @@ export function Dashboard({
           {policy === "in_scope" ? "Turn MCP sending off" : "Allow MCP sending"}
         </button>
       </div>
+      <Updates />
       {error && <div className="banner error">{error}</div>}
     </section>
+  );
+}
+
+/** Checks GitHub releases for a newer, signed version when asked. */
+function Updates() {
+  const [update, setUpdate] = useState<UpdateInfo | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await action();
+    } catch (e) {
+      setMessage(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h3>Updates</h3>
+      <div className="card">
+        {update === null && <p>This is the latest version.</p>}
+        {update && (
+          <p>
+            Version {update.version} is available (this is {update.currentVersion}). It is
+            checked against KRYPTON's release key before it is installed.
+          </p>
+        )}
+        {message && <p className="muted small">{message}</p>}
+        <div className="row">
+          <button
+            className="subtle"
+            disabled={busy}
+            onClick={() => void run(async () => setUpdate(await api.checkForUpdate()))}
+          >
+            Check for updates
+          </button>
+          {update && (
+            <button disabled={busy} onClick={() => void run(api.installUpdate)}>
+              Install and restart
+            </button>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 

@@ -10,6 +10,7 @@ mod commands;
 mod repeater;
 mod rules;
 mod state;
+mod updates;
 mod views;
 
 use tracing_subscriber::EnvFilter;
@@ -22,6 +23,15 @@ fn main() {
         .init();
 
     let result = tauri::Builder::default()
+        .setup(|app| {
+            // Release builds made with an updater key carry its settings;
+            // other builds simply do not offer updates.
+            if updates::configured(app.config()) {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
+            Ok(())
+        })
         .manage(state::AppState::default())
         .invoke_handler(tauri::generate_handler![
             commands::open_project,
@@ -41,6 +51,8 @@ fn main() {
             commands::check_url,
             commands::send_request,
             commands::replay,
+            updates::check_for_update,
+            updates::install_update,
             rules::rewrite_rules,
             rules::add_rewrite_rule,
             rules::update_rewrite_rule,

@@ -268,6 +268,13 @@ export type InspectorEdit =
   | { op: "remove_param"; location: ParamLocation; index: number }
   | { op: "set_body"; text: string };
 
+export interface UpdateInfo {
+  currentVersion: string;
+  version: string;
+  notes: string | null;
+  date: string | null;
+}
+
 export interface HoldRules {
   inScopeOnly: boolean;
   urlContains: string | null;
@@ -430,6 +437,8 @@ export const api = {
   ) => invoke<ProxyStatus>("start_proxy", { listen, interceptHttps, interceptOutOfScope, auth }),
   upstreamProxy: () => invoke<string | null>("upstream_proxy"),
   setUpstreamProxy: (url: string) => invoke<string | null>("set_upstream_proxy", { url }),
+  checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
+  installUpdate: () => invoke<void>("install_update"),
   rewriteRules: () => invoke<RewriteRule[]>("rewrite_rules"),
   addRewriteRule: (rule: RewriteRule) => invoke<RewriteRule[]>("add_rewrite_rule", { rule }),
   updateRewriteRule: (rule: RewriteRule) => invoke<RewriteRule[]>("update_rewrite_rule", { rule }),
