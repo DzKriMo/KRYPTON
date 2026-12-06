@@ -6,15 +6,16 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use krypton_application::{Krypton, ResultOrder, ResultQuery, StartedJob};
 use krypton_domain::{
-    AccessSpec, AccessVerdict, Actor, CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult,
-    JobStatus, PayloadProcessor, PayloadSet, PayloadSource, TrafficQuery, default_exclude,
+    AccessSpec, AccessVerdict, Actor, CrawlSpec, ExchangeId, IntruderSpec, JobLimits, JobRecord,
+    JobResult, JobStatus, PayloadProcessor, PayloadSet, PayloadSource, ScanSpec, TrafficQuery,
+    default_exclude,
 };
 use uuid::Uuid;
 
 use crate::commands::open;
 use crate::commands::parse_exchange_id;
 use crate::output::timestamp;
-use crate::{AccessCommand, CrawlArgs, IntruderArgs, JobsCommand, SortArg};
+use crate::{AccessCommand, CrawlArgs, IntruderArgs, JobsCommand, ScanArgs, SortArg};
 
 /// Reads `list:PATH` (one payload per line) or
 /// `numbers:FROM:TO[:STEP[:WIDTH]]`.
@@ -280,26 +281,14 @@ pub fn access(project: &Path, cmd: AccessCommand) -> Result<()> {
             return print_matrix(&app, parse_job(&id)?, same_only);
         }
         AccessCommand::Run(args) => {
-            let mut exchanges = args
-                .exchange
-                .iter()
-                .map(|e| parse_exchange_id(e))
-                .collect::<Result<Vec<_>>>()?;
-            if args.host.is_some() || args.url.is_some() {
-                let found = app.access_candidates(
-                    &TrafficQuery {
-                        host: args.host.clone(),
-                        url_contains: args.url.clone(),
-                        limit: args.limit,
-                        ..Default::default()
-                    },
-                    args.include_unsafe,
-                )?;
-                exchanges.extend(found.into_iter().map(|r| r.id));
-            }
-            if exchanges.is_empty() {
-                bail!("no requests to test; give --exchange or --host");
-            }
+            let exchanges = pick(
+                &app,
+                &args.exchange,
+                args.host.clone(),
+                args.url.clone(),
+                args.limit,
+                args.include_unsafe,
+            )?;
             let spec = AccessSpec {
                 exchanges,
                 roles: args.role.clone(),
@@ -315,6 +304,80 @@ pub fn access(project: &Path, cmd: AccessCommand) -> Result<()> {
         }
     };
     print_matrix(&app, id, false)
+}
+
+/// Exchange ids from flags and from history.
+fn pick(
+    app: &Krypton,
+    ids: &[String],
+    host: Option<String>,
+    url: Option<String>,
+    limit: u32,
+    include_unsafe: bool,
+) -> Result<Vec<ExchangeId>> {
+    let mut exchanges = ids
+        .iter()
+        .map(|e| parse_exchange_id(e))
+        .collect::<Result<Vec<_>>>()?;
+    if host.is_some() || url.is_some() {
+        let found = app.candidate_requests(
+            &TrafficQuery {
+                host,
+                url_contains: url,
+                limit,
+                ..Default::default()
+            },
+            include_unsafe,
+        )?;
+        exchanges.extend(found.into_iter().map(|r| r.id));
+    }
+    if exchanges.is_empty() {
+        bail!("no requests to test; give --exchange or --host");
+    }
+    Ok(exchanges)
+}
+
+pub fn scan(project: &Path, args: ScanArgs) -> Result<()> {
+    let app = open(project)?;
+    let spec = ScanSpec {
+        exchanges: pick(
+            &app,
+            &args.exchange,
+            args.host.clone(),
+            args.url.clone(),
+            args.limit,
+            args.include_unsafe,
+        )?,
+        checks: args.check.clone(),
+        include_unsafe: args.include_unsafe,
+        role: args.role.clone(),
+    };
+    let limits = limits_from(args.rate, args.concurrency, args.max);
+    let options = app.client_options()?;
+    let job = app.start_scan(&Actor::Cli, "", &spec, limits, options)?;
+    let started = job.record().created_at;
+    run_in_foreground(&app, job)?;
+    let active = Krypton::active_checks();
+    let found: Vec<_> = app
+        .findings(&krypton_domain::FindingQuery::default())?
+        .into_iter()
+        .filter(|f| active.contains(&f.check.as_str()) && f.last_seen >= started)
+        .collect();
+    if found.is_empty() {
+        println!("No active findings.");
+    }
+    for f in &found {
+        println!(
+            "{}  {:<8} {:<9} {} {}  {}",
+            f.id,
+            f.severity.as_str(),
+            f.confidence.as_str(),
+            f.host,
+            f.location,
+            f.title
+        );
+    }
+    Ok(())
 }
 
 fn print_matrix(app: &Krypton, id: Uuid, same_only: bool) -> Result<()> {
@@ -415,6 +478,7 @@ pub fn jobs(project: &Path, cmd: JobsCommand) -> Result<()> {
             let text = match app.job(id)?.kind.as_str() {
                 "crawl" => serde_json::to_string_pretty(&app.crawl_spec(id)?)?,
                 "access" => serde_json::to_string_pretty(&app.access_spec(id)?)?,
+                "scan" => serde_json::to_string_pretty(&app.scan_spec(id)?)?,
                 _ => serde_json::to_string_pretty(&app.intruder_spec(id)?)?,
             };
             println!("{text}");

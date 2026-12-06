@@ -130,6 +130,11 @@ impl Krypton {
         &self.store
     }
 
+    /// The store, shared, for work that outlives a borrow of `self`.
+    pub(crate) fn shared_store(&self) -> Arc<Store> {
+        Arc::clone(&self.store)
+    }
+
     pub(crate) fn login_lock(&self) -> &tokio::sync::Mutex<()> {
         &self.logins
     }

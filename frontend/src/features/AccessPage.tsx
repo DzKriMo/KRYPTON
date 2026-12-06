@@ -69,7 +69,7 @@ export function AccessPage() {
 
   const find = async () => {
     try {
-      const found = await api.accessCandidates(host.trim(), url.trim(), limit, includeUnsafe);
+      const found = await api.candidateRequests(host.trim(), url.trim(), limit, includeUnsafe);
       setCandidates(found);
       setChosen(new Set(found.map((c) => c.id)));
       setError(null);

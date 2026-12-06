@@ -224,6 +224,22 @@ fn default_true() -> bool {
     true
 }
 
+/// An active scan of captured requests (ADR 0019).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScanSpec {
+    /// Captured exchanges whose parameters are tested.
+    pub exchanges: Vec<ExchangeId>,
+    /// Check ids to run; empty runs them all.
+    #[serde(default)]
+    pub checks: Vec<String>,
+    /// Also test requests whose method may change data. Off by default.
+    #[serde(default)]
+    pub include_unsafe: bool,
+    /// Send as this role instead of with the captured credentials.
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
 /// Requests to send again as other roles (ADR 0017).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AccessSpec {

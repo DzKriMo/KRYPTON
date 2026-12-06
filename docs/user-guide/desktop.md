@@ -236,6 +236,14 @@ Mark each finding confirmed, false positive or fixed; a fixed finding
 that shows up again opens again. **Scan history** runs the checks over
 traffic recorded before.
 
+**Active scan** tests the parameters of in-scope requests from history,
+filtered by host and URL, for reflected cross-site scripting, SQL
+injection, path traversal, open redirects, template injection and
+command injection. Each check reports only what meets its standard in
+ADR 0019, usually by sending a second probe that must behave as
+predicted. Only GET, HEAD and OPTIONS requests are tested unless you tick
+**Methods that change data**. Pick a role to scan logged-in pages.
+
 ## WebSockets
 
 Select a handshake (status 101) in Traffic to see its messages under the

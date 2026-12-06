@@ -105,6 +105,22 @@ static MIXED: LazyLock<Regex> = LazyLock::new(|| {
 static LISTING: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?i)<title>\s*(?:Index of /|Directory listing for /)"));
 
+/// The SQL error message in a text, if there is one. Shared with the
+/// active SQL injection check.
+pub(crate) fn sql_error(text: &str) -> Option<String> {
+    ERRORS
+        .iter()
+        .find(|(name, _, _)| *name == "SQL error")
+        .and_then(|(_, _, re)| re.find(text))
+        .map(|m| m.as_str().to_string())
+}
+
+/// A response's body as text, decoded. Shared with the active checks.
+pub(crate) fn response_text(response: &[u8]) -> String {
+    let (headers, body) = split_message(response);
+    body_text(headers, body)
+}
+
 /// The parts of an exchange the checks read.
 struct Context<'a> {
     exchange: ExchangeId,

@@ -145,9 +145,9 @@ pub struct AccessCell {
 
 impl Krypton {
     /// In-scope requests from history worth testing: one per method and
-    /// URL, newest first, leaving out those sent by Intruder and earlier
-    /// access tests, and methods that change data unless asked for.
-    pub fn access_candidates(
+    /// URL, newest first, leaving out those sent by Intruder, the scanner
+    /// and access tests, and methods that change data unless asked for.
+    pub fn candidate_requests(
         &self,
         query: &TrafficQuery,
         include_unsafe: bool,
@@ -160,8 +160,10 @@ impl Krypton {
         let mut out = Vec::new();
         for record in self.search_traffic(&query)? {
             let method = record.method.to_ascii_uppercase();
-            if matches!(record.source, Source::Intruder | Source::Access)
-                || record.response_blob.is_none()
+            if matches!(
+                record.source,
+                Source::Intruder | Source::Access | Source::Scanner
+            ) || record.response_blob.is_none()
                 || method == "CONNECT"
                 || (!include_unsafe && !SAFE_METHODS.contains(&method.as_str()))
                 || !seen.insert((method, record.url.clone()))

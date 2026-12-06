@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, LazyLock};
 
-use krypton_domain::{Actor, CrawlSpec, JobLimits, Source};
+use krypton_domain::{Actor, CrawlSpec, JobLimits, JobResult, Source};
 use krypton_proxy::client::ClientOptions;
 use krypton_scope::ScopePolicy;
 use regex::Regex;
@@ -342,7 +342,7 @@ impl JobWork for CrawlWork {
         Arc::new(|_| (Vec::new(), Vec::new()))
     }
 
-    fn finished(&mut self, url: &str, response: &[u8]) {
+    fn finished(&mut self, _result: &JobResult, url: &str, response: &[u8]) {
         let Ok(base) = Url::parse(url) else {
             return;
         };

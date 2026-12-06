@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText, type Finding, type FindingStatus } from "../lib/api";
+import { api, errorText, type Finding, type FindingStatus, type JobRecord } from "../lib/api";
+import { RoleSelect } from "./RoleSelect";
 
 const STATUSES: { id: FindingStatus; label: string }[] = [
   { id: "open", label: "Open" },
@@ -17,6 +18,11 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
   const [host, setHost] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scanHost, setScanHost] = useState("");
+  const [scanUrl, setScanUrl] = useState("");
+  const [unsafe, setUnsafe] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
+  const [job, setJob] = useState<JobRecord | null>(null);
 
   const load = useCallback(() => {
     api.findings(minSeverity, status, host.trim()).then(
@@ -33,6 +39,34 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
     try {
       await api.markFinding(id, next);
       load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  // While a scan runs, follow its progress and pick up new findings.
+  useEffect(() => {
+    if (!job || (job.status !== "running" && job.status !== "paused")) return;
+    const timer = window.setInterval(() => {
+      api.job(job.id).then(setJob, () => undefined);
+      load();
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [job, load]);
+
+  const startScan = async () => {
+    try {
+      const requests = await api.candidateRequests(scanHost.trim(), scanUrl.trim(), 100, unsafe);
+      if (requests.length === 0) {
+        setError("No in-scope requests in history match.");
+        return;
+      }
+      const started = await api.startScan(
+        { exchanges: requests.map((r) => r.id), checks: [], include_unsafe: unsafe, role },
+        { requests_per_second: 10, concurrency: 4, max_requests: 20000 },
+      );
+      setJob(started);
+      setError(null);
     } catch (e) {
       setError(errorText(e));
     }
@@ -71,6 +105,35 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
           <button className="subtle" onClick={() => void scan()} title="Run the passive checks over all in-scope history; sends nothing">
             Scan history
           </button>
+        </div>
+        <div className="toolbar">
+          <strong className="small">Active scan</strong>
+          <input className="narrow" placeholder="Host" value={scanHost} onChange={(e) => setScanHost(e.target.value)} />
+          <input placeholder="URL contains" value={scanUrl} onChange={(e) => setScanUrl(e.target.value)} />
+          <label className="check" title="POST, PUT, DELETE and other methods that may change data">
+            <input type="checkbox" checked={unsafe} onChange={(e) => setUnsafe(e.target.checked)} />
+            Methods that change data
+          </label>
+          <RoleSelect value={role} onChange={setRole} />
+          <button
+            onClick={() => void startScan()}
+            disabled={job?.status === "running"}
+            title="Sends attack probes to in-scope requests from history"
+          >
+            Start
+          </button>
+          {job && (
+            <>
+              <span className="muted small">
+                {job.status}, {job.done}/{job.total}
+              </span>
+              {job.status === "running" && (
+                <button className="subtle" onClick={() => void api.controlJob(job.id, "cancel").then(setJob)}>
+                  Cancel
+                </button>
+              )}
+            </>
+          )}
         </div>
         {error && <div className="banner error">{error}</div>}
         {note && <div className="banner">{note}</div>}
@@ -115,7 +178,7 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
             <p className="small">
               <span className={`severity-${selected.severity}`}>{selected.severity}</span> severity,{" "}
               {selected.confidence} confidence. {selected.host} {selected.location === "*" ? "(whole host)" : selected.location}.
-              Seen {selected.count} times. Check <span className="mono">{selected.check}</span>.
+              Seen {selected.count === 1 ? "once" : `${selected.count} times`}. Check <span className="mono">{selected.check}</span>.
             </p>
             <div className="row wrap">
               {STATUSES.map((s) => (

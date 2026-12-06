@@ -7,6 +7,14 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Active scanning (ADR 0019): reflected XSS, error and boolean SQL
+  injection, path traversal, open redirect, server-side template
+  injection and OS command injection, tested in query, form and JSON
+  parameters of captured requests. Each check reports only what meets
+  its written confirmation standard. Scans run as jobs, GET, HEAD and
+  OPTIONS only unless asked, optionally as a role (`krypton scan`,
+  desktop Findings page).
+
 - Findings and passive checks (ADR 0018): every in-scope exchange is
   checked as it is recorded for missing security headers, cookie flags,
   CORS that trusts other origins with credentials, error messages and

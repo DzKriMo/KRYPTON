@@ -1,16 +1,22 @@
 //! The scanner (ADR 0018). Passive checks read in-scope traffic as it is
 //! recorded; what they see is merged into findings.
 
+mod active;
 mod passive;
 
+use std::collections::HashSet;
+
 use krypton_domain::{
-    Actor, AuditEvent, AuditOutcome, Finding, FindingQuery, FindingStatus, TrafficQuery,
+    Actor, AuditEvent, AuditOutcome, Finding, FindingQuery, FindingStatus, JobLimits, ScanSpec,
+    Source, TrafficQuery,
 };
+use krypton_proxy::client::ClientOptions;
 use krypton_storage::Store;
 use serde::Serialize;
 use tracing::warn;
 use uuid::Uuid;
 
+use crate::jobs::{JobPlan, JobWork, StartedJob};
 use crate::service::{AppError, Krypton};
 use crate::sitemap::ExchangeView;
 
@@ -30,6 +36,9 @@ pub(crate) fn passive(store: &Store, view: &ExchangeView<'_>) -> u64 {
     }
     new
 }
+
+/// Methods that should not change anything on the server.
+const SAFE_METHODS: &[&str] = &["GET", "HEAD", "OPTIONS"];
 
 /// What a pass over history did.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -65,6 +74,107 @@ impl Krypton {
                 .with_detail(status.to_string()),
         )?;
         self.finding(id)
+    }
+
+    /// The ids of the active checks.
+    pub fn active_checks() -> &'static [&'static str] {
+        active::CHECKS
+    }
+
+    /// Checks an active scan and records it as a job. Run it with
+    /// [`StartedJob::run`]. Findings are recorded as checks confirm them.
+    pub fn start_scan(
+        &self,
+        actor: &Actor,
+        name: &str,
+        spec: &ScanSpec,
+        limits: JobLimits,
+        options: ClientOptions,
+    ) -> Result<StartedJob> {
+        if matches!(actor, Actor::Mcp(_)) {
+            return Err(AppError::NotPermitted(
+                "MCP clients cannot start active scans".into(),
+            ));
+        }
+        if let Some(role) = &spec.role {
+            self.role(actor, role)?;
+        }
+        let mut checks: HashSet<&'static str> = HashSet::new();
+        if spec.checks.is_empty() {
+            checks.extend(active::CHECKS);
+        }
+        for wanted in &spec.checks {
+            let check = active::CHECKS
+                .iter()
+                .find(|c| **c == wanted.as_str())
+                .ok_or_else(|| {
+                    AppError::Invalid(format!(
+                        "unknown check `{wanted}`; known: {}",
+                        active::CHECKS.join(", ")
+                    ))
+                })?;
+            checks.insert(check);
+        }
+        let store = self.store();
+        let mut work = active::ScanWork::new(self.shared_store(), spec.role.clone());
+        let (mut requests, mut points) = (0usize, 0usize);
+        for id in &spec.exchanges {
+            let record = self.exchange(*id)?;
+            let method = record.method.to_ascii_uppercase();
+            if method == "CONNECT"
+                || record.request_truncated
+                || (!spec.include_unsafe && !SAFE_METHODS.contains(&method.as_str()))
+            {
+                continue;
+            }
+            let request = store.blob(record.request_blob)?;
+            let response = record.response_blob.map(|b| store.blob(b)).transpose()?;
+            let found = work.add(
+                record.id,
+                &record.url,
+                &method,
+                request,
+                response.as_deref(),
+                &checks,
+            );
+            if found > 0 {
+                requests += 1;
+                points += found;
+            }
+        }
+        if work.total() == 0 {
+            return Err(AppError::Invalid(
+                "none of the requests has a parameter to test; methods that change data are skipped unless unsafe methods are included"
+                    .into(),
+            ));
+        }
+        let name = if name.trim().is_empty() {
+            format!("scan of {requests} requests, {points} parameters")
+        } else {
+            name.trim().to_string()
+        };
+        let plan = JobPlan {
+            kind: "scan",
+            name,
+            source: Source::Scanner,
+            target: format!("{requests} requests"),
+            spec: serde_json::to_string(spec).map_err(|e| AppError::Invalid(e.to_string()))?,
+            work: Box::new(work),
+        };
+        self.start_job(actor, plan, limits, options)
+    }
+
+    /// The spec a scan was started with.
+    pub fn scan_spec(&self, id: Uuid) -> Result<ScanSpec> {
+        let job = self.job(id)?;
+        if job.kind != "scan" {
+            return Err(AppError::Invalid(format!("job {id} is not a scan")));
+        }
+        let spec = self
+            .store()
+            .job_spec(id)?
+            .ok_or_else(|| AppError::NotFound(format!("no job with id {id}")))?;
+        serde_json::from_str(&spec).map_err(|e| AppError::Invalid(format!("stored spec: {e}")))
     }
 
     /// Runs the passive checks over every in-scope exchange in history,

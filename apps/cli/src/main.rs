@@ -103,6 +103,9 @@ enum Command {
     /// passive checks over history.
     #[command(subcommand)]
     Findings(FindingsCommand),
+    /// Actively test the parameters of captured requests for injection
+    /// flaws. Findings are recorded as checks confirm them.
+    Scan(ScanArgs),
     /// Roles to send requests as: headers, a session and a login request.
     #[command(subcommand)]
     Roles(RolesCommand),
@@ -282,6 +285,42 @@ enum FindingsCommand {
     Mark { id: String, status: String },
     /// Run the passive checks over all in-scope history. Sends nothing.
     Scan,
+}
+
+#[derive(Args)]
+struct ScanArgs {
+    /// A captured exchange to test. Repeatable.
+    #[arg(long, value_name = "ID")]
+    exchange: Vec<String>,
+    /// Take requests from history for this host.
+    #[arg(long)]
+    host: Option<String>,
+    /// Only requests whose URL contains this text.
+    #[arg(long)]
+    url: Option<String>,
+    /// How many requests to take from history.
+    #[arg(long, default_value_t = 50)]
+    limit: u32,
+    /// Run only this check. Repeatable. Checks: reflected-xss,
+    /// sql-injection-error, sql-injection-boolean, path-traversal,
+    /// open-redirect, template-injection, command-injection.
+    #[arg(long)]
+    check: Vec<String>,
+    /// Also test requests whose method may change data.
+    #[arg(long)]
+    include_unsafe: bool,
+    /// Send as this role.
+    #[arg(long)]
+    role: Option<String>,
+    /// Requests per second (at most 50).
+    #[arg(long)]
+    rate: Option<f64>,
+    /// Requests in flight at once (at most 20).
+    #[arg(long)]
+    concurrency: Option<u32>,
+    /// Stop after this many requests (at most 100000).
+    #[arg(long)]
+    max: Option<u64>,
 }
 
 #[derive(Subcommand)]
@@ -816,6 +855,7 @@ fn main() -> anyhow::Result<()> {
         Command::Crawl(args) => jobs::crawl(&cli.project, args),
         Command::Roles(cmd) => roles::run(&cli.project, cmd),
         Command::Findings(cmd) => findings::run(&cli.project, cmd),
+        Command::Scan(args) => jobs::scan(&cli.project, args),
         Command::Access(cmd) => jobs::access(&cli.project, cmd),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),

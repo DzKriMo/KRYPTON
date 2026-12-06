@@ -64,8 +64,9 @@ pub(crate) trait JobWork: Send {
     fn total(&self) -> u64;
     /// Looks at each response on the task that sent it.
     fn inspector(&self) -> Inspector;
-    /// Called with each response that came back, in order of arrival.
-    fn finished(&mut self, _url: &str, _response: &[u8]) {}
+    /// Called with each response that came back, in order of arrival,
+    /// with its result (which names the exchange it was recorded as).
+    fn finished(&mut self, _result: &JobResult, _url: &str, _response: &[u8]) {}
 }
 
 /// Everything the engine needs to start a job.
@@ -345,7 +346,7 @@ async fn drive(
                     errors += 1;
                 }
                 if let Some((url, bytes)) = response {
-                    work.finished(&url, &bytes);
+                    work.finished(&result, &url, &bytes);
                 }
                 store.insert_job_result(id, &result)?;
                 store.job_progress(id, work.total().min(max), done, errors)?;

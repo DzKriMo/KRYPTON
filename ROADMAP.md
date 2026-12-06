@@ -76,7 +76,8 @@ Goal: a manual engagement without needing another proxy.
 
 - [x] Passive checks (headers, cookies, CORS, leaks, JWT)
       ([ADR 0018](docs/decisions/0018-findings-and-passive-checks.md))
-- [ ] Active checks with a written confirmation standard for each
+- [x] Active checks with a written confirmation standard for each
+      ([ADR 0019](docs/decisions/0019-active-checks.md))
 - [ ] Self-hostable out-of-band callback service
 - [x] Findings with reproduction steps, evidence and confidence
 - [ ] Public benchmark against deliberately vulnerable apps, with method

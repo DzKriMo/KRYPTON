@@ -67,7 +67,11 @@ server and a first desktop app. There is no crawler or scanner yet. See
   error messages, leaked secrets, weak JWTs and more, without sending
   anything. Findings merge by place, carry evidence and reproduction
   steps, and can be marked confirmed, false positive or fixed.
-- **Jobs.** Intruder, the crawler and access tests run as jobs with a rate, a concurrency and a
+- **Active scanning.** Reflected XSS, SQL injection (error and boolean),
+  path traversal, open redirect, template injection and command
+  injection, each reported only when it meets a written confirmation
+  standard, usually a second probe that must behave as predicted.
+- **Jobs.** Intruder, the crawler, access tests and scans run as jobs with a rate, a concurrency and a
   request limit the engine enforces. Jobs can be paused, resumed and
   cancelled from the desktop app or the CLI, whichever started them.
 - **Inspector.** Headers, cookies, query and form parameters, JSON bodies
@@ -167,6 +171,9 @@ krypton access show <job-id> --same-only
 # See what the passive checks found, most severe first.
 krypton findings list --min-severity low
 krypton findings show <finding-id>
+
+# Actively test the parameters of everything captured for a host.
+krypton scan --host app.local
 
 # Crawl the application, two links deep, and see what it found.
 krypton crawl --seed http://app.local:8080/ --depth 2

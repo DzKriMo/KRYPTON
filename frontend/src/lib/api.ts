@@ -620,8 +620,12 @@ export const api = {
     invoke<JobRecord>("start_intruder", { name, spec, limits }),
   startCrawl: (name: string, spec: CrawlSpec, limits: JobLimits) =>
     invoke<JobRecord>("start_crawl", { name, spec, limits }),
-  accessCandidates: (host: string, url: string, limit: number, includeUnsafe: boolean) =>
-    invoke<ExchangeSummary[]>("access_candidates", { host, url, limit, includeUnsafe }),
+  candidateRequests: (host: string, url: string, limit: number, includeUnsafe: boolean) =>
+    invoke<ExchangeSummary[]>("candidate_requests", { host, url, limit, includeUnsafe }),
+  startScan: (
+    spec: { exchanges: string[]; checks: string[]; include_unsafe: boolean; role: string | null },
+    limits: JobLimits,
+  ) => invoke<JobRecord>("start_scan", { spec, limits }),
   startAccessTest: (name: string, spec: AccessSpec, limits: JobLimits) =>
     invoke<JobRecord>("start_access_test", { name, spec, limits }),
   accessMatrix: (id: string) => invoke<AccessRow[]>("access_matrix", { id }),

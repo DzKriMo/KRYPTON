@@ -4,7 +4,8 @@
 
 use krypton_application::{AccessRow, ResultOrder, ResultQuery};
 use krypton_domain::{
-    AccessSpec, CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus, TrafficQuery,
+    AccessSpec, CrawlSpec, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus, ScanSpec,
+    TrafficQuery,
 };
 use tauri::State;
 use uuid::Uuid;
@@ -67,7 +68,7 @@ pub async fn start_crawl(
 
 /// In-scope requests from history to test, one per method and URL.
 #[tauri::command]
-pub async fn access_candidates(
+pub async fn candidate_requests(
     host: Option<String>,
     url: Option<String>,
     limit: u32,
@@ -76,7 +77,7 @@ pub async fn access_candidates(
 ) -> Result<Vec<ExchangeSummary>> {
     let records = state
         .app()?
-        .access_candidates(
+        .candidate_requests(
             &TrafficQuery {
                 host: host.filter(|h| !h.is_empty()),
                 url_contains: url.filter(|u| !u.is_empty()),
@@ -87,6 +88,29 @@ pub async fn access_candidates(
         )
         .map_err(text)?;
     Ok(records.iter().map(ExchangeSummary::from).collect())
+}
+
+/// Starts an active scan; it runs in the background and records findings
+/// as checks confirm them.
+#[tauri::command]
+pub async fn start_scan(
+    spec: ScanSpec,
+    limits: JobLimits,
+    state: State<'_, AppState>,
+) -> Result<JobRecord> {
+    let app = state.app()?;
+    let options = app.client_options().map_err(text)?;
+    let job = app
+        .start_scan(&ACTOR, "", &spec, limits, options)
+        .map_err(text)?;
+    let record = job.record().clone();
+    let id = record.id;
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = job.run().await {
+            tracing::warn!("job {id} failed: {e}");
+        }
+    });
+    Ok(record)
 }
 
 /// Starts an access-control test; it runs in the background.
