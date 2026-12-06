@@ -9,6 +9,8 @@ mod diff;
 mod holds;
 mod inspector;
 mod intercept;
+mod intruder;
+mod jobs;
 mod repeater;
 mod rewrite;
 mod service;
@@ -23,11 +25,14 @@ pub use diff::{
 };
 pub use holds::{HoldRules, InterceptSession};
 pub use intercept::InterceptMode;
+pub use intruder::{Attack, MARKER, Template};
+pub use jobs::{MAX_LIMITS, MCP_LIMITS, StartedJob, clamp_limits};
 pub use krypton_codec as codec;
 pub use krypton_proxy::client::ClientOptions;
 pub use krypton_proxy::{
     HeldKind, HeldRequest, ProxyCredentials, UpstreamKind, UpstreamProxy, WebSocketRegistry,
 };
+pub use krypton_storage::{ResultOrder, ResultQuery};
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
 pub use rewrite::{ProjectRewriter, apply_rules};
 pub use service::{

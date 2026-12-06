@@ -12,6 +12,7 @@ import { AuditPage } from "./features/AuditPage";
 import { DecoderPage } from "./features/DecoderPage";
 import { ComparerPage } from "./features/ComparerPage";
 import { RulesPage } from "./features/RulesPage";
+import { IntruderPage, type IntruderSeed } from "./features/IntruderPage";
 
 type Page =
   | "dashboard"
@@ -21,6 +22,7 @@ type Page =
   | "sitemap"
   | "scope"
   | "repeater"
+  | "intruder"
   | "decoder"
   | "comparer"
   | "rules"
@@ -34,6 +36,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "sitemap", label: "Site map" },
   { id: "scope", label: "Scope" },
   { id: "repeater", label: "Repeater" },
+  { id: "intruder", label: "Intruder" },
   { id: "decoder", label: "Decoder" },
   { id: "comparer", label: "Comparer" },
   { id: "rules", label: "Match and replace" },
@@ -44,6 +47,7 @@ export function App() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [page, setPage] = useState<Page>("dashboard");
   const [seed, setSeed] = useState<RepeaterSeed | null>(null);
+  const [intruderSeed, setIntruderSeed] = useState<IntruderSeed | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Ctrl+1 to Ctrl+9 switch to the first nine pages.
@@ -63,6 +67,11 @@ export function App() {
   const sendToRepeater = useCallback((next: RepeaterSeed) => {
     setSeed(next);
     setPage("repeater");
+  }, []);
+
+  const sendToIntruder = useCallback((next: IntruderSeed) => {
+    setIntruderSeed(next);
+    setPage("intruder");
   }, []);
 
   const close = async () => {
@@ -113,10 +122,11 @@ export function App() {
         {page === "dashboard" && <Dashboard overview={overview} onRefresh={setOverview} />}
         {page === "proxy" && <ProxyPage />}
         {page === "intercept" && <InterceptPage />}
-        {page === "traffic" && <TrafficPage onSendToRepeater={sendToRepeater} />}
+        {page === "traffic" && <TrafficPage onSendToRepeater={sendToRepeater} onSendToIntruder={sendToIntruder} />}
         {page === "sitemap" && <SiteMapPage onSendToRepeater={sendToRepeater} />}
         {page === "scope" && <ScopePage />}
         {page === "repeater" && <RepeaterPage seed={seed} />}
+        {page === "intruder" && <IntruderPage seed={intruderSeed} />}
         {page === "decoder" && <DecoderPage />}
         {page === "comparer" && <ComparerPage />}
         {page === "rules" && <RulesPage />}

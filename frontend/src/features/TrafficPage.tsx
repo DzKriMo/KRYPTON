@@ -12,10 +12,17 @@ import { WebSocketMessages } from "./WebSocketMessages";
 import { InspectorPanel } from "./InspectorPanel";
 import { ViewToggle } from "./TabEditor";
 import type { RepeaterSeed } from "./RepeaterPage";
+import type { IntruderSeed } from "./IntruderPage";
 
 const PAGE_SIZE = 200;
 
-export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: RepeaterSeed) => void }) {
+export function TrafficPage({
+  onSendToRepeater,
+  onSendToIntruder,
+}: {
+  onSendToRepeater: (s: RepeaterSeed) => void;
+  onSendToIntruder: (s: IntruderSeed) => void;
+}) {
   const [filter, setFilter] = useState<TrafficFilter>({});
   const [rows, setRows] = useState<ExchangeSummary[]>([]);
   const [live, setLive] = useState(true);
@@ -73,6 +80,17 @@ export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: Repeat
         request: full.request?.text ?? "",
         parent: full.summary.id,
       });
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const sendToIntruder = async () => {
+    if (!selected) return;
+    try {
+      // Like Repeater, Intruder needs the real request. Audited.
+      const full = await api.getExchange(selected.summary.id, true);
+      onSendToIntruder({ target: targetOf(full.summary), request: full.request?.text ?? "" });
     } catch (e) {
       setError(errorText(e));
     }
@@ -173,6 +191,9 @@ export function TrafficPage({ onSendToRepeater }: { onSendToRepeater: (s: Repeat
               </button>
               <button onClick={editInRepeater} title="Loads the request with credentials; audited">
                 Edit in Repeater
+              </button>
+              <button onClick={sendToIntruder} title="Loads the request with credentials; audited">
+                Send to Intruder
               </button>
               {!revealed && (
                 <button

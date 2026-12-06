@@ -1,6 +1,7 @@
 //! `krypton`: command line client for KRYPTON projects.
 
 mod commands;
+mod jobs;
 mod output;
 mod rules;
 mod tools;
@@ -86,6 +87,12 @@ enum Command {
     Sitemap(SitemapCommand),
     /// Send a request (Repeater). The target must be in scope.
     Send(SendArgs),
+    /// Fill a request template's positions with payloads and send every
+    /// request as a job. Positions are marked with pairs of §.
+    Intruder(IntruderArgs),
+    /// Background jobs: list, inspect, pause, resume and cancel.
+    #[command(subcommand)]
+    Jobs(JobsCommand),
     /// Send a captured request again, unchanged, to the same origin.
     Replay {
         id: String,
@@ -104,6 +111,132 @@ enum Command {
     /// Model Context Protocol server.
     #[command(subcommand)]
     Mcp(McpCommand),
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum AttackArg {
+    /// One set; each position in turn.
+    Sniper,
+    /// One set; the same payload in every position.
+    BatteringRam,
+    /// One set per position, advanced together.
+    Pitchfork,
+    /// One set per position, every combination.
+    ClusterBomb,
+}
+
+impl From<AttackArg> for krypton_domain::AttackType {
+    fn from(arg: AttackArg) -> Self {
+        match arg {
+            AttackArg::Sniper => Self::Sniper,
+            AttackArg::BatteringRam => Self::BatteringRam,
+            AttackArg::Pitchfork => Self::Pitchfork,
+            AttackArg::ClusterBomb => Self::ClusterBomb,
+        }
+    }
+}
+
+#[derive(Args)]
+struct IntruderArgs {
+    /// A JSON Intruder spec with every setting. The flags below are
+    /// ignored when it is given; `krypton jobs spec` prints one.
+    #[arg(long)]
+    spec: Option<PathBuf>,
+    /// Where to send, such as https://shop.example.
+    #[arg(long)]
+    target: Option<String>,
+    /// File holding the request, with positions marked by pairs of §.
+    #[arg(long)]
+    template: Option<PathBuf>,
+    #[arg(long, value_enum, default_value = "sniper")]
+    attack: AttackArg,
+    /// A payload set: list:PATH (one per line) or
+    /// numbers:FROM:TO[:STEP[:WIDTH]]. Repeat for each position in
+    /// pitchfork and cluster bomb attacks.
+    #[arg(long)]
+    set: Vec<String>,
+    /// Put this before every payload.
+    #[arg(long)]
+    prefix: Option<String>,
+    /// Put this after every payload.
+    #[arg(long)]
+    suffix: Option<String>,
+    /// Run every payload through a Decoder step, such as url-encode.
+    /// Repeatable; applied after --prefix and --suffix.
+    #[arg(long, value_name = "STEP")]
+    transform: Vec<String>,
+    /// Flag responses containing this text, ignoring case. Repeatable.
+    #[arg(long = "match", value_name = "TEXT")]
+    grep_match: Vec<String>,
+    /// Record the first group of this regular expression from each
+    /// response. Repeatable.
+    #[arg(long, value_name = "REGEX")]
+    extract: Vec<String>,
+    /// Send the template exactly as written: no CRLF line endings and no
+    /// Content-Length update.
+    #[arg(long)]
+    raw: bool,
+    /// Requests per second (at most 50).
+    #[arg(long)]
+    rate: Option<f64>,
+    /// Requests in flight at once (at most 20).
+    #[arg(long)]
+    concurrency: Option<u32>,
+    /// Stop after this many requests (at most 100000).
+    #[arg(long)]
+    max: Option<u64>,
+    /// A name for the job.
+    #[arg(long, default_value = "")]
+    name: String,
+    /// How many results to print at the end.
+    #[arg(long, default_value_t = 50)]
+    show: u32,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SortArg {
+    Seq,
+    Status,
+    Length,
+    Time,
+}
+
+#[derive(Subcommand)]
+enum JobsCommand {
+    /// List jobs, newest first.
+    List {
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
+    /// Show a job's progress and limits.
+    Show { id: String },
+    /// List a job's results.
+    Results {
+        id: String,
+        #[arg(long, value_enum, default_value = "seq")]
+        sort: SortArg,
+        /// Largest first.
+        #[arg(long)]
+        desc: bool,
+        /// Only results with this status code.
+        #[arg(long)]
+        status: Option<u16>,
+        /// Only results where a --match term was found.
+        #[arg(long)]
+        matched: bool,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+    },
+    /// Print the spec an Intruder job ran with, as JSON for --spec.
+    Spec { id: String },
+    /// Pause a running job. Works across processes.
+    Pause { id: String },
+    /// Resume a paused job.
+    Resume { id: String },
+    /// Stop a job for good.
+    Cancel { id: String },
 }
 
 #[derive(Subcommand)]
@@ -504,6 +637,8 @@ fn main() -> anyhow::Result<()> {
         Command::Rules(cmd) => rules::run(&cli.project, cmd),
         Command::Sitemap(cmd) => commands::sitemap(&cli.project, cmd),
         Command::Send(args) => commands::send(&cli.project, args),
+        Command::Intruder(args) => jobs::intruder(&cli.project, args),
+        Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),
         Command::Settings(cmd) => commands::settings(&cli.project, cmd),
         Command::Audit { limit } => commands::audit(&cli.project, limit),

@@ -891,3 +891,51 @@ ul.held-list li.selected {
 .toolbar .ellipsis.grow {
   flex: 1 1 240px;
 }
+
+/* Intruder */
+
+textarea.intruder-template {
+  min-height: 160px;
+}
+
+.payload-set {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+
+.payload-set textarea.tool-input {
+  width: 100%;
+  min-height: 80px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+}
+
+.error-text {
+  color: var(--danger);
+}
+
+.table-wrap.results {
+  max-height: 420px;
+}
+
+.table-wrap.results tbody tr,
+.pane table tbody tr {
+  cursor: pointer;
+}
+
+.table-wrap.results tbody tr.selected,
+.pane table tbody tr.selected {
+  background: rgba(52, 211, 153, 0.14);
+}
+
+.intruder-detail {
+  align-items: stretch;
+  padding: 8px;
+}
+
+.intruder-detail > * {
+  flex: 1;
+  min-width: 0;
+}

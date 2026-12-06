@@ -1,0 +1,108 @@
+//! Tauri commands for Intruder and background jobs (ADR 0014). Jobs run on
+//! the app's runtime; the page polls their rows for progress, and pausing
+//! or cancelling goes through the project, so the CLI sees the same state.
+
+use krypton_application::{ResultOrder, ResultQuery};
+use krypton_domain::{IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus};
+use tauri::State;
+use uuid::Uuid;
+
+use crate::commands::{ACTOR, Result, text};
+use crate::state::AppState;
+
+fn job_id(id: &str) -> Result<Uuid> {
+    Uuid::parse_str(id).map_err(|_| format!("`{id}` is not a valid job id"))
+}
+
+/// Starts an attack and returns its job at once; it runs in the
+/// background.
+#[tauri::command]
+pub async fn start_intruder(
+    name: String,
+    spec: IntruderSpec,
+    limits: JobLimits,
+    state: State<'_, AppState>,
+) -> Result<JobRecord> {
+    let app = state.app()?;
+    let options = app.client_options().map_err(text)?;
+    let job = app
+        .start_intruder(&ACTOR, &name, &spec, limits, options)
+        .map_err(text)?;
+    let record = job.record().clone();
+    let id = record.id;
+    tauri::async_runtime::spawn(async move {
+        // The job's row records the failure; this is for the log.
+        if let Err(e) = job.run().await {
+            tracing::warn!("job {id} failed: {e}");
+        }
+    });
+    Ok(record)
+}
+
+#[tauri::command]
+pub async fn jobs(state: State<'_, AppState>) -> Result<Vec<JobRecord>> {
+    state.app()?.jobs(100).map_err(text)
+}
+
+#[tauri::command]
+pub async fn job(id: String, state: State<'_, AppState>) -> Result<JobRecord> {
+    state.app()?.job(job_id(&id)?).map_err(text)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn job_results(
+    id: String,
+    sort: String,
+    descending: bool,
+    status: Option<u16>,
+    matched_only: bool,
+    limit: u32,
+    offset: u32,
+    state: State<'_, AppState>,
+) -> Result<Vec<JobResult>> {
+    let order = match sort.as_str() {
+        "status" => ResultOrder::Status,
+        "length" => ResultOrder::Length,
+        "time" => ResultOrder::Duration,
+        _ => ResultOrder::Seq,
+    };
+    state
+        .app()?
+        .job_results(
+            job_id(&id)?,
+            &ResultQuery {
+                order,
+                descending,
+                status,
+                matched_only,
+                limit,
+                offset,
+            },
+        )
+        .map_err(text)
+}
+
+/// `pause`, `resume` or `cancel`.
+#[tauri::command]
+pub async fn control_job(
+    id: String,
+    action: String,
+    state: State<'_, AppState>,
+) -> Result<JobRecord> {
+    let status = match action.as_str() {
+        "pause" => JobStatus::Paused,
+        "resume" => JobStatus::Running,
+        "cancel" => JobStatus::Cancelled,
+        other => return Err(format!("unknown job action `{other}`")),
+    };
+    state
+        .app()?
+        .control_job(&ACTOR, job_id(&id)?, status)
+        .map_err(text)
+}
+
+#[tauri::command]
+pub async fn intruder_spec(id: String, state: State<'_, AppState>) -> Result<IntruderSpec> {
+    state.app()?.intruder_spec(job_id(&id)?).map_err(text)
+}

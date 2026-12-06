@@ -5,6 +5,21 @@ All notable changes are recorded here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Job engine for bulk sends (ADR 0014): every job has a rate, a
+  concurrency and a request limit, clamped to 50 per second, 20 at once
+  and 100,000 requests (2, 1 and 500 for MCP clients). Jobs are paused,
+  resumed and cancelled through the project, so any process with it open
+  can control them, and a job whose process stopped shows as interrupted.
+  Jobs are audited when they start and end; their exchanges are tagged
+  with the job. Project schema version 8.
+- Intruder: positions marked with `§`, sniper, battering ram, pitchfork
+  and cluster bomb attacks, list and number range payloads, prefix,
+  suffix, replace and Decoder step processors, grep match and extract,
+  and per-request results that sort and filter (`krypton intruder`,
+  `krypton jobs`, desktop Intruder page, "Send to Intruder" in Traffic).
+
 ## 0.1.0 - 2026-12-06
 
 First release.

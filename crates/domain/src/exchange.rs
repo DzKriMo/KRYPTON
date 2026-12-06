@@ -84,6 +84,8 @@ pub struct ExchangeRecord {
     /// Match-and-replace rules that changed this exchange, and notes about
     /// rules that could not apply.
     pub rewrites: Vec<String>,
+    /// The job that sent this exchange, such as an Intruder attack.
+    pub job: Option<uuid::Uuid>,
     pub status_code: Option<u16>,
     #[serde(with = "time::serde::rfc3339")]
     pub started_at: OffsetDateTime,

@@ -6,12 +6,14 @@
 //! captures be streamed to disk later without a schema change.
 
 mod blobs;
+mod jobs;
 mod migrations;
 mod repeater;
 mod rewrite;
 mod sitemap;
 mod store;
 
+pub use jobs::{ResultOrder, ResultQuery};
 pub use sitemap::{MAX_PARAMS_PER_ENDPOINT, MAX_URLS_PER_ENDPOINT};
 pub use store::{Store, StoreError};
 

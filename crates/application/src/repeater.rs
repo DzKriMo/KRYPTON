@@ -123,6 +123,13 @@ fn http1_from_http2(recorded: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Ties a send to the job making it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct JobLink {
+    pub id: Uuid,
+    pub source: Source,
+}
+
 fn source_for(actor: &Actor) -> Source {
     match actor {
         Actor::Mcp(_) => Source::Mcp,
@@ -203,7 +210,21 @@ impl Krypton {
         request: SendRequest,
         options: &ClientOptions,
     ) -> Result<ExchangeRecord, AppError> {
-        let source = source_for(actor);
+        Ok(self.send(actor, request, options, None).await?.0)
+    }
+
+    /// Sends as [`Krypton::send_request`] does and also returns the
+    /// response bytes. A send for a job is tagged with the job and its
+    /// source, and is not audited on its own when allowed: the job is
+    /// audited when it starts and ends (ADR 0014). Refusals still are.
+    pub(crate) async fn send(
+        &self,
+        actor: &Actor,
+        request: SendRequest,
+        options: &ClientOptions,
+        job: Option<JobLink>,
+    ) -> Result<(ExchangeRecord, Option<Vec<u8>>), AppError> {
+        let source = job.map_or_else(|| source_for(actor), |j| j.source);
         if let Some(tab) = request.tab
             && self.store().repeater_tab(tab)?.is_none()
         {
@@ -261,6 +282,7 @@ impl Krypton {
             original_response_blob: None,
             original_response_size: None,
             rewrites: Vec::new(),
+            job: job.map(|j| j.id),
             status_code: sent.status,
             started_at: sent.started_at,
             duration_ms: Some(u64::try_from(sent.duration.as_millis()).unwrap_or(u64::MAX)),
@@ -286,6 +308,9 @@ impl Krypton {
             store.add_repeater_send(tab, record.id)?;
         }
 
+        if job.is_some() {
+            return Ok((record, sent.response.map(|r| r.bytes)));
+        }
         let mut outcome = match (&sent.error, sent.status) {
             (Some(error), _) => format!("sent, failed: {error}"),
             (None, Some(status)) => format!("sent, status {status}"),
@@ -303,7 +328,7 @@ impl Krypton {
                     record.id, decision.policy_version
                 )),
         )?;
-        Ok(record)
+        Ok((record, sent.response.map(|r| r.bytes)))
     }
 
     /// Sends a stored request again, unchanged, to the same origin. The

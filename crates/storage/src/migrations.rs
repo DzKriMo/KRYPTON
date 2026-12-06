@@ -187,6 +187,43 @@ const MIGRATIONS: &[&str] = &[
         spec      TEXT    NOT NULL
     );
     "#,
+    // Version 8: jobs that send many requests, their per-request results,
+    // and the job each exchange came from (ADR 0014).
+    r#"
+    ALTER TABLE exchanges ADD COLUMN job_id TEXT;
+    CREATE INDEX exchanges_job ON exchanges (job_id);
+
+    CREATE TABLE jobs (
+        id            TEXT    PRIMARY KEY,
+        kind          TEXT    NOT NULL,
+        name          TEXT    NOT NULL,
+        spec          TEXT    NOT NULL,
+        status        TEXT    NOT NULL,
+        total         INTEGER NOT NULL,
+        done          INTEGER NOT NULL,
+        errors        INTEGER NOT NULL,
+        limits        TEXT    NOT NULL,
+        actor         TEXT    NOT NULL,
+        created_ms    INTEGER NOT NULL,
+        heartbeat_ms  INTEGER NOT NULL,
+        finished_ms   INTEGER,
+        error         TEXT
+    );
+
+    CREATE TABLE job_results (
+        job_id       TEXT    NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+        seq          INTEGER NOT NULL,
+        exchange_id  TEXT,
+        payloads     TEXT    NOT NULL,
+        status       INTEGER,
+        length       INTEGER,
+        duration_ms  INTEGER,
+        error        TEXT,
+        matches      TEXT    NOT NULL,
+        extracts     TEXT    NOT NULL,
+        PRIMARY KEY (job_id, seq)
+    );
+    "#,
 ];
 
 /// The schema version this build writes.

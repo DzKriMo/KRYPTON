@@ -15,6 +15,7 @@ actor recorded as `desktop`.
 | Site map | Endpoints by host and path with methods, status codes, parameters and raw URLs; scope per node; open the latest request in Repeater |
 | Scope | Add and remove rules; check why a URL is in or out of scope, including redirects |
 | Repeater | Tabs of raw requests saved in the project, collections, variables, send history and side by side diff |
+| Intruder | Fill marked positions in a request from payload sets, run it as a job with limits, and sort and filter the results |
 | Decoder | Run text through encode and decode steps and see each result |
 | Comparer | Compare two texts as lines, bytes or JSON, with ignore rules |
 | Match and replace | Rules that change proxied requests and responses |
@@ -138,6 +139,34 @@ The response side lists every send from the tab. **Compare** puts two of
 them side by side, responses or requests, with removed lines on the left
 and added ones on the right. Credential headers are redacted on both
 sides unless you press **Reveal**, which is audited.
+
+## Intruder
+
+Put the request in the template and mark each position with a pair of
+`§`; **Add §** wraps the selected text. **Send to Intruder** in Traffic
+fills the target and template from a captured request. The text between
+the markers is the position's value when another position is being tried.
+
+- **Sniper** takes one payload set and tries each position in turn.
+- **Battering ram** puts the same payload in every position.
+- **Pitchfork** takes one set per position and moves through them
+  together, stopping at the end of the shortest.
+- **Cluster bomb** tries every combination of one set per position.
+
+Each set is a list or a number range. Processors change every payload in
+this order: prefix, suffix, find and replace, then Decoder steps such as
+`url-encode`. Unless **Raw** is ticked, line endings in the head become
+CRLF and `Content-Length` is updated to fit the body.
+
+Grep terms flag responses containing them, ignoring case. Extract rules
+are regular expressions; the first group of the first match is kept.
+
+The rate, the number of requests at once and the request limit are
+capped by the engine at 50 per second, 20 and 100,000. Attacks run in the
+background: pause, resume or cancel them from the list, or from the CLI
+with `krypton jobs`. Click a column heading to sort the results and a row
+to see its request and response. **Load settings** fills the form with an
+earlier attack's settings to run it again.
 
 ## WebSockets
 

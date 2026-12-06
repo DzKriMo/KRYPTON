@@ -75,6 +75,71 @@ export interface RewriteRule {
   in_scope_only: boolean;
 }
 
+export type AttackType = "sniper" | "battering_ram" | "pitchfork" | "cluster_bomb";
+
+export type PayloadSource =
+  | { kind: "list"; items: string[] }
+  | { kind: "numbers"; from: number; to: number; step: number; width: number };
+
+export type PayloadProcessor =
+  | { kind: "prefix"; text: string }
+  | { kind: "suffix"; text: string }
+  | { kind: "replace"; from: string; to: string }
+  | { kind: "transform"; step: string };
+
+export interface PayloadSet {
+  source: PayloadSource;
+  processors: PayloadProcessor[];
+}
+
+/** Field names follow the domain types (snake_case). */
+export interface IntruderSpec {
+  target: string;
+  template: string;
+  attack: AttackType;
+  payload_sets: PayloadSet[];
+  grep_match: string[];
+  grep_extract: string[];
+  raw: boolean;
+}
+
+export interface JobLimits {
+  requests_per_second: number;
+  concurrency: number;
+  max_requests: number;
+}
+
+export type JobStatus = "running" | "paused" | "cancelled" | "finished" | "failed" | "interrupted";
+
+export interface JobRecord {
+  id: string;
+  kind: string;
+  name: string;
+  status: JobStatus;
+  total: number;
+  done: number;
+  errors: number;
+  limits: JobLimits;
+  actor: string;
+  created_at: string;
+  finished_at: string | null;
+  error: string | null;
+}
+
+export interface JobResult {
+  seq: number;
+  exchange: string | null;
+  payloads: string[];
+  status: number | null;
+  length: number | null;
+  duration_ms: number | null;
+  error: string | null;
+  matches: boolean[];
+  extracts: (string | null)[];
+}
+
+export type ResultSort = "seq" | "status" | "length" | "time";
+
 export interface WsMessage {
   seq: number;
   direction: "client_to_server" | "server_to_client";
@@ -453,6 +518,24 @@ export const api = {
   forwardHeld: (id: number, edited: string | null, fixLength: boolean) =>
     invoke<InterceptState>("forward_held", { id, edited, fixLength }),
   dropHeld: (id: number) => invoke<InterceptState>("drop_held", { id }),
+
+  startIntruder: (name: string, spec: IntruderSpec, limits: JobLimits) =>
+    invoke<JobRecord>("start_intruder", { name, spec, limits }),
+  jobs: () => invoke<JobRecord[]>("jobs"),
+  job: (id: string) => invoke<JobRecord>("job", { id }),
+  jobResults: (
+    id: string,
+    sort: ResultSort,
+    descending: boolean,
+    status: number | null,
+    matchedOnly: boolean,
+    limit: number,
+    offset: number,
+  ) =>
+    invoke<JobResult[]>("job_results", { id, sort, descending, status, matchedOnly, limit, offset }),
+  controlJob: (id: string, action: "pause" | "resume" | "cancel") =>
+    invoke<JobRecord>("control_job", { id, action }),
+  intruderSpec: (id: string) => invoke<IntruderSpec>("intruder_spec", { id }),
 
   mcpSendPolicy: () => invoke<McpSendPolicy>("mcp_send_policy"),
   setMcpSendPolicy: (policy: McpSendPolicy) =>

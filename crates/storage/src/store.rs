@@ -187,9 +187,9 @@ impl Store {
                 response_blob, response_size, response_truncated,
                 status_code, started_at_ms, duration_ms, in_scope, error, parent_id,
                 original_request_blob, original_request_size,
-                original_response_blob, original_response_size, rewrites
+                original_response_blob, original_response_size, rewrites, job_id
             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-                ?20, ?21, ?22, ?23, ?24)",
+                ?20, ?21, ?22, ?23, ?24, ?25)",
             params![
                 rec.id.to_string(),
                 rec.source.as_str(),
@@ -218,6 +218,7 @@ impl Store {
                     .then(|| serde_json::to_string(&rec.rewrites))
                     .transpose()
                     .map_err(|e| StoreError::Corrupt(e.to_string()))?,
+                rec.job.map(|j| j.to_string()),
             ],
         )?;
         Ok(())
@@ -466,7 +467,7 @@ const EXCHANGE_COLUMNS: &str = "id, source, method, url, host, port, protocol,
     response_blob, response_size, response_truncated,
     status_code, started_at_ms, duration_ms, in_scope, error, parent_id,
     original_request_blob, original_request_size,
-    original_response_blob, original_response_size, rewrites";
+    original_response_blob, original_response_size, rewrites, job_id";
 
 /// A row as SQLite returns it, before ids and enums are validated.
 struct RawExchange {
@@ -494,6 +495,7 @@ struct RawExchange {
     original_response_blob: Option<String>,
     original_response_size: Option<i64>,
     rewrites: Option<String>,
+    job_id: Option<String>,
 }
 
 impl RawExchange {
@@ -523,6 +525,7 @@ impl RawExchange {
             original_response_blob: r.get(21)?,
             original_response_size: r.get(22)?,
             rewrites: r.get(23)?,
+            job_id: r.get(24)?,
         })
     }
 
@@ -558,6 +561,14 @@ impl RawExchange {
                 Some(json) => serde_json::from_str(&json)
                     .map_err(|e| StoreError::Corrupt(format!("rewrites list: {e}")))?,
             },
+            job: self
+                .job_id
+                .as_deref()
+                .map(|j| {
+                    j.parse()
+                        .map_err(|_| StoreError::Corrupt(format!("job id `{j}`")))
+                })
+                .transpose()?,
             status_code: self.status_code,
             started_at: from_ms(self.started_at_ms)?,
             duration_ms: self.duration_ms.map(to_u64).transpose()?,

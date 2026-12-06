@@ -48,6 +48,7 @@ fn exchange(store: &Store, at: i64) -> ExchangeId {
         original_response_blob: None,
         original_response_size: None,
         rewrites: Vec::new(),
+        job: None,
         status_code: Some(200),
         started_at: OffsetDateTime::from_unix_timestamp(at).expect("time"),
         duration_ms: Some(1),

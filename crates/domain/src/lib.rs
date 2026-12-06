@@ -6,6 +6,7 @@
 pub mod audit;
 pub mod exchange;
 pub mod ids;
+pub mod jobs;
 pub mod project;
 pub mod repeater;
 pub mod rewrite;
@@ -15,6 +16,10 @@ pub mod websocket;
 pub use audit::{Actor, AuditEvent, AuditOutcome};
 pub use exchange::{ExchangeRecord, Source, TrafficQuery};
 pub use ids::{AuditId, BlobId, ExchangeId, ProjectId};
+pub use jobs::{
+    AttackType, IntruderSpec, JobLimits, JobRecord, JobResult, JobStatus, PayloadProcessor,
+    PayloadSet, PayloadSource,
+};
 pub use project::ProjectInfo;
 pub use repeater::{RepeaterCollection, RepeaterTab, Variable, is_variable_name};
 pub use rewrite::{RewriteAction, RewriteRule, RuleTarget};

@@ -70,6 +70,7 @@ impl ProxyRecorder {
             original_response_blob,
             original_response_size: ex.original_response.as_ref().map(|r| r.total_len),
             rewrites: ex.rewrites,
+            job: None,
             status_code: ex.status,
             started_at: ex.started_at,
             duration_ms: Some(u64::try_from(ex.duration.as_millis()).unwrap_or(u64::MAX)),

@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod jobs;
 mod repeater;
 mod rules;
 mod state;
@@ -77,6 +78,12 @@ fn main() {
             repeater::apply_inspector_edit,
             repeater::run_decoder,
             repeater::compare_texts,
+            jobs::start_intruder,
+            jobs::jobs,
+            jobs::job,
+            jobs::job_results,
+            jobs::control_job,
+            jobs::intruder_spec,
             commands::audit_log,
             commands::proxy_status,
             commands::start_proxy,

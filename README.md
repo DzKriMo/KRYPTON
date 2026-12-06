@@ -47,6 +47,14 @@ server and a first desktop app. There is no crawler or scanner yet. See
   back to the exchange they came from. In the desktop app, Repeater tabs
   are saved in the project, can be grouped into collections and keep
   their own send history.
+- **Intruder.** Mark positions in a request with pairs of `§` and fill
+  them from payload lists or number ranges, with sniper, battering ram,
+  pitchfork and cluster bomb attacks. Payloads can get a prefix, suffix,
+  replacement or any Decoder step. Results record status, length, time,
+  grep matches and extracted values, and can be sorted and filtered.
+- **Jobs.** Intruder runs as a job with a rate, a concurrency and a
+  request limit the engine enforces. Jobs can be paused, resumed and
+  cancelled from the desktop app or the CLI, whichever started them.
 - **Inspector.** Headers, cookies, query and form parameters, JSON bodies
   and decoded JWTs next to the raw message. Edits rewrite only the part
   changed, so the raw text stays exact.
@@ -58,6 +66,7 @@ server and a first desktop app. There is no crawler or scanner yet. See
   tokens and other values at send time. Any two requests or responses can
   be compared side by side.
 - **Audit log.** Scope changes, proxy runs, sends (allowed and refused),
+  the start and end of every job,
   revealed secrets and every MCP tool call are written to an append-only
   log.
 - **MCP.** A stdio server with tools for the project overview, scope,
@@ -124,6 +133,12 @@ krypton send --target http://app.local:8080 --file request.txt
 krypton vars set token eyJhbGciOi...
 krypton send --target http://app.local:8080 --file request.txt --vars
 krypton diff <id> <other-id>
+
+# Try ids 1 to 500 in one position, flagging responses that say "admin".
+# template.txt holds the request with the position marked: id=§1§
+krypton intruder --target http://app.local:8080 --template template.txt   --set numbers:1:500 --match admin --rate 20
+krypton jobs list
+krypton jobs results <job-id> --sort length --desc
 
 # Peel layers off a value, and compare two JSON files by structure.
 krypton decode url-decode base64-decode gzip-decode -i 'H4sIAAAA...'

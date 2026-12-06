@@ -60,8 +60,9 @@ Goal: a manual engagement without needing another proxy.
 
 ## Phase B: attack tooling
 
-- [ ] Job engine with pause, resume, cancel and engine-enforced rate limits
-- [ ] Intruder: sniper, battering ram, pitchfork, cluster bomb; payload
+- [x] Job engine with pause, resume, cancel and engine-enforced rate limits
+      ([ADR 0014](docs/decisions/0014-job-engine-and-intruder.md))
+- [x] Intruder: sniper, battering ram, pitchfork, cluster bomb; payload
       processors; grep and extract rules
 - [ ] Crawler with a headless browser and API discovery (OpenAPI,
       GraphQL, JavaScript)
