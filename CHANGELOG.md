@@ -7,6 +7,15 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Findings and passive checks (ADR 0018): every in-scope exchange is
+  checked as it is recorded for missing security headers, cookie flags,
+  CORS that trusts other origins with credentials, error messages and
+  stack traces, secrets and internal addresses, version headers,
+  directory listings, unsigned or non-expiring JWTs, sensitive URL
+  parameters and mixed content. Findings merge by check and place, keep
+  evidence and reproduction steps, and can be marked by a person
+  (`krypton findings`, desktop Findings page). Project schema version 10.
+
 - Access-control testing (ADR 0017): captured requests are sent again
   as each chosen role and with no credentials, after removing the
   original session, and each response is compared with the original as

@@ -16,6 +16,7 @@ import { IntruderPage, type IntruderSeed } from "./features/IntruderPage";
 import { CrawlerPage } from "./features/CrawlerPage";
 import { RolesPage } from "./features/RolesPage";
 import { AccessPage } from "./features/AccessPage";
+import { FindingsPage } from "./features/FindingsPage";
 
 type Page =
   | "dashboard"
@@ -29,6 +30,7 @@ type Page =
   | "crawler"
   | "roles"
   | "access"
+  | "findings"
   | "decoder"
   | "comparer"
   | "rules"
@@ -46,6 +48,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "crawler", label: "Crawler" },
   { id: "roles", label: "Roles" },
   { id: "access", label: "Access control" },
+  { id: "findings", label: "Findings" },
   { id: "decoder", label: "Decoder" },
   { id: "comparer", label: "Comparer" },
   { id: "rules", label: "Match and replace" },
@@ -57,6 +60,7 @@ export function App() {
   const [page, setPage] = useState<Page>("dashboard");
   const [seed, setSeed] = useState<RepeaterSeed | null>(null);
   const [intruderSeed, setIntruderSeed] = useState<IntruderSeed | null>(null);
+  const [trafficFocus, setTrafficFocus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Ctrl+1 to Ctrl+9 switch to the first nine pages.
@@ -131,13 +135,21 @@ export function App() {
         {page === "dashboard" && <Dashboard overview={overview} onRefresh={setOverview} />}
         {page === "proxy" && <ProxyPage />}
         {page === "intercept" && <InterceptPage />}
-        {page === "traffic" && <TrafficPage onSendToRepeater={sendToRepeater} onSendToIntruder={sendToIntruder} />}
+        {page === "traffic" && <TrafficPage onSendToRepeater={sendToRepeater} onSendToIntruder={sendToIntruder} focus={trafficFocus} />}
         {page === "sitemap" && <SiteMapPage onSendToRepeater={sendToRepeater} />}
         {page === "scope" && <ScopePage />}
         {page === "repeater" && <RepeaterPage seed={seed} />}
         {page === "intruder" && <IntruderPage seed={intruderSeed} />}
         {page === "roles" && <RolesPage />}
         {page === "access" && <AccessPage />}
+        {page === "findings" && (
+          <FindingsPage
+            onOpenExchange={(id) => {
+              setTrafficFocus(id);
+              setPage("traffic");
+            }}
+          />
+        )}
         {page === "crawler" && <CrawlerPage onOpenSiteMap={() => setPage("sitemap")} />}
         {page === "decoder" && <DecoderPage />}
         {page === "comparer" && <ComparerPage />}

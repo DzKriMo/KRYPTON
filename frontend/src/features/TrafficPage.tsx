@@ -19,9 +19,12 @@ const PAGE_SIZE = 200;
 export function TrafficPage({
   onSendToRepeater,
   onSendToIntruder,
+  focus = null,
 }: {
   onSendToRepeater: (s: RepeaterSeed) => void;
   onSendToIntruder: (s: IntruderSeed) => void;
+  /** An exchange to open, such as one a finding points at. */
+  focus?: string | null;
 }) {
   const [filter, setFilter] = useState<TrafficFilter>({});
   const [rows, setRows] = useState<ExchangeSummary[]>([]);
@@ -56,6 +59,11 @@ export function TrafficPage({
       setError(errorText(e));
     }
   };
+
+  useEffect(() => {
+    if (focus) void select(focus);
+    // Only when asked to open another exchange.
+  }, [focus]);
 
   const replay = async () => {
     if (!selected) return;

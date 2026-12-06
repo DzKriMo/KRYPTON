@@ -62,6 +62,11 @@ server and a first desktop app. There is no crawler or scanner yet. See
 - **Access control.** Send captured requests again as each role and with
   no credentials, with the original session removed, and see in one
   matrix which roles got what the original user got.
+- **Findings and passive checks.** In-scope traffic is checked as it is
+  recorded for missing security headers, weak cookie flags, risky CORS,
+  error messages, leaked secrets, weak JWTs and more, without sending
+  anything. Findings merge by place, carry evidence and reproduction
+  steps, and can be marked confirmed, false positive or fixed.
 - **Jobs.** Intruder, the crawler and access tests run as jobs with a rate, a concurrency and a
   request limit the engine enforces. Jobs can be paused, resumed and
   cancelled from the desktop app or the CLI, whichever started them.
@@ -158,6 +163,10 @@ krypton send --target http://app.local:8080 --file request.txt --role alice
 # credentials, and show the requests where someone got the same answer.
 krypton access run --host app.local --role bob
 krypton access show <job-id> --same-only
+
+# See what the passive checks found, most severe first.
+krypton findings list --min-severity low
+krypton findings show <finding-id>
 
 # Crawl the application, two links deep, and see what it found.
 krypton crawl --seed http://app.local:8080/ --depth 2

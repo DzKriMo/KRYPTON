@@ -7,6 +7,7 @@ use krypton_proxy::{
 use krypton_storage::{Store, StoreError};
 use tracing::{debug, error};
 
+use crate::scanner;
 use crate::sitemap::{self, ExchangeView};
 
 /// Stores proxy captures, marking each one in or out of scope using the
@@ -79,18 +80,19 @@ impl ProxyRecorder {
             parent: None,
         };
         self.store.insert_exchange(&record)?;
-        sitemap::index(
-            &self.store,
-            &ExchangeView {
-                exchange: record.id,
-                method: &record.method,
-                url: &record.url,
-                at: record.started_at,
-                status: record.status_code,
-                request: &ex.request.bytes,
-                response: ex.response.as_ref().map(|r| r.bytes.as_slice()),
-            },
-        );
+        let view = ExchangeView {
+            exchange: record.id,
+            method: &record.method,
+            url: &record.url,
+            at: record.started_at,
+            status: record.status_code,
+            request: &ex.request.bytes,
+            response: ex.response.as_ref().map(|r| r.bytes.as_slice()),
+        };
+        sitemap::index(&self.store, &view);
+        if in_scope {
+            scanner::passive(&self.store, &view);
+        }
         Ok(record)
     }
 }

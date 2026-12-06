@@ -967,3 +967,31 @@ table.access-matrix td.verdict-denied {
 table.access-matrix td:not(.url) {
   white-space: nowrap;
 }
+
+/* Findings */
+
+.severity-critical,
+.severity-high {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.severity-medium {
+  color: #fbbf24;
+}
+
+.severity-info {
+  color: var(--muted);
+}
+
+.finding h2 {
+  margin-top: 0;
+}
+
+.finding pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--panel-2);
+  padding: 6px 8px;
+  border-radius: 4px;
+}

@@ -23,3 +23,4 @@ changes, add a new record that supersedes the old one.
 | [0015](0015-crawler.md) | Crawler | Accepted |
 | [0016](0016-roles-and-sessions.md) | Roles and sessions | Accepted |
 | [0017](0017-access-control-testing.md) | Access-control testing | Accepted |
+| [0018](0018-findings-and-passive-checks.md) | Findings and passive checks | Accepted |

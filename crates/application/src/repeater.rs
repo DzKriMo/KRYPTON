@@ -13,6 +13,7 @@ use serde::Serialize;
 use url::Url;
 use uuid::Uuid;
 
+use crate::scanner;
 use crate::service::{AppError, Krypton};
 use crate::sitemap::{self, ExchangeView};
 use crate::variables::expand;
@@ -309,18 +310,17 @@ impl Krypton {
             parent: request.parent,
         };
         store.insert_exchange(&record)?;
-        sitemap::index(
-            store,
-            &ExchangeView {
-                exchange: record.id,
-                method: &record.method,
-                url: &record.url,
-                at: record.started_at,
-                status: record.status_code,
-                request: &sent.request.bytes,
-                response: sent.response.as_ref().map(|r| r.bytes.as_slice()),
-            },
-        );
+        let view = ExchangeView {
+            exchange: record.id,
+            method: &record.method,
+            url: &record.url,
+            at: record.started_at,
+            status: record.status_code,
+            request: &sent.request.bytes,
+            response: sent.response.as_ref().map(|r| r.bytes.as_slice()),
+        };
+        sitemap::index(store, &view);
+        scanner::passive(store, &view);
 
         if let Some(tab) = request.tab {
             store.add_repeater_send(tab, record.id)?;

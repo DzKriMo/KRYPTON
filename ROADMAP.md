@@ -74,10 +74,11 @@ Goal: a manual engagement without needing another proxy.
 
 ## Phase C: scanner
 
-- [ ] Passive checks (headers, cookies, CORS, leaks, JWT)
+- [x] Passive checks (headers, cookies, CORS, leaks, JWT)
+      ([ADR 0018](docs/decisions/0018-findings-and-passive-checks.md))
 - [ ] Active checks with a written confirmation standard for each
 - [ ] Self-hostable out-of-band callback service
-- [ ] Findings with reproduction steps, evidence and confidence
+- [x] Findings with reproduction steps, evidence and confidence
 - [ ] Public benchmark against deliberately vulnerable apps, with method
 
 ## Phase D: what sets KRYPTON apart

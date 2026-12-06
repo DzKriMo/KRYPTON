@@ -1,6 +1,7 @@
 //! `krypton`: command line client for KRYPTON projects.
 
 mod commands;
+mod findings;
 mod jobs;
 mod output;
 mod roles;
@@ -98,6 +99,10 @@ enum Command {
     /// credentials, and compare what each gets back.
     #[command(subcommand)]
     Access(AccessCommand),
+    /// What the scanner found: list, show and mark findings, or run the
+    /// passive checks over history.
+    #[command(subcommand)]
+    Findings(FindingsCommand),
     /// Roles to send requests as: headers, a session and a login request.
     #[command(subcommand)]
     Roles(RolesCommand),
@@ -251,6 +256,32 @@ struct CrawlArgs {
     /// Send as this role, with its headers and session.
     #[arg(long)]
     role: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum FindingsCommand {
+    /// List findings, most severe first.
+    List {
+        /// info, low, medium, high or critical.
+        #[arg(long)]
+        min_severity: Option<String>,
+        /// open, confirmed, false_positive or fixed.
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        host: Option<String>,
+        /// A check id, such as error-message.
+        #[arg(long)]
+        check: Option<String>,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+    },
+    /// Show a finding with its evidence and how to reproduce it.
+    Show { id: String },
+    /// Record what you decided: open, confirmed, false_positive or fixed.
+    Mark { id: String, status: String },
+    /// Run the passive checks over all in-scope history. Sends nothing.
+    Scan,
 }
 
 #[derive(Subcommand)]
@@ -784,6 +815,7 @@ fn main() -> anyhow::Result<()> {
         Command::Intruder(args) => jobs::intruder(&cli.project, args),
         Command::Crawl(args) => jobs::crawl(&cli.project, args),
         Command::Roles(cmd) => roles::run(&cli.project, cmd),
+        Command::Findings(cmd) => findings::run(&cli.project, cmd),
         Command::Access(cmd) => jobs::access(&cli.project, cmd),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),

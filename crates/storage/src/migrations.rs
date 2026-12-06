@@ -234,6 +234,29 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE repeater_tabs ADD COLUMN role TEXT;
     "#,
+    // Version 10: scanner findings (ADR 0018).
+    r#"
+    CREATE TABLE findings (
+        id           TEXT    PRIMARY KEY,
+        key          TEXT    NOT NULL UNIQUE,
+        check_id     TEXT    NOT NULL,
+        title        TEXT    NOT NULL,
+        severity     INTEGER NOT NULL,
+        confidence   INTEGER NOT NULL,
+        host         TEXT    NOT NULL,
+        location     TEXT    NOT NULL,
+        detail       TEXT    NOT NULL,
+        description  TEXT    NOT NULL,
+        remediation  TEXT    NOT NULL,
+        reproduction TEXT    NOT NULL,
+        evidence     TEXT    NOT NULL,
+        count        INTEGER NOT NULL,
+        status       TEXT    NOT NULL,
+        first_ms     INTEGER NOT NULL,
+        last_ms      INTEGER NOT NULL
+    );
+    CREATE INDEX findings_severity ON findings (severity DESC, last_ms DESC);
+    "#,
 ];
 
 /// The schema version this build writes.

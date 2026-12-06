@@ -129,6 +129,29 @@ export interface Role {
   };
 }
 
+export type Severity = "info" | "low" | "medium" | "high" | "critical";
+export type FindingStatus = "open" | "confirmed" | "false_positive" | "fixed";
+
+/** Field names follow the domain types (snake_case). */
+export interface Finding {
+  id: string;
+  check: string;
+  title: string;
+  severity: Severity;
+  confidence: "tentative" | "firm" | "certain";
+  host: string;
+  location: string;
+  detail: string;
+  description: string;
+  remediation: string;
+  reproduction: string[];
+  evidence: { exchange: string | null; part: string; snippet: string }[];
+  count: number;
+  status: FindingStatus;
+  first_seen: string;
+  last_seen: string;
+}
+
 export interface AccessSpec {
   exchanges: string[];
   roles: string[];
@@ -517,6 +540,11 @@ export const api = {
     role: string | null = null,
   ) =>
     invoke<ExchangeDetail>("send_request", { target, request, parent, raw, tab, useVariables, role }),
+
+  findings: (minSeverity: string, status: string, host: string) =>
+    invoke<Finding[]>("findings", { minSeverity, status, host }),
+  markFinding: (id: string, status: FindingStatus) => invoke<Finding>("mark_finding", { id, status }),
+  scanHistory: () => invoke<{ exchanges: number; new_findings: number }>("scan_history"),
 
   roles: () => invoke<Role[]>("roles"),
   saveRole: (definition: RoleDefinition) => invoke<Role>("save_role", { definition }),

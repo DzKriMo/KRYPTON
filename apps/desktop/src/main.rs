@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod findings;
 mod jobs;
 mod repeater;
 mod roles;
@@ -79,6 +80,9 @@ fn main() {
             repeater::apply_inspector_edit,
             repeater::run_decoder,
             repeater::compare_texts,
+            findings::findings,
+            findings::mark_finding,
+            findings::scan_history,
             roles::roles,
             roles::save_role,
             roles::remove_role,

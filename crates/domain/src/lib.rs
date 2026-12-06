@@ -5,6 +5,7 @@
 
 pub mod audit;
 pub mod exchange;
+pub mod findings;
 pub mod ids;
 pub mod jobs;
 pub mod project;
@@ -16,6 +17,9 @@ pub mod websocket;
 
 pub use audit::{Actor, AuditEvent, AuditOutcome};
 pub use exchange::{ExchangeRecord, Source, TrafficQuery};
+pub use findings::{
+    Confidence, Evidence, Finding, FindingQuery, FindingStatus, Severity, Sighting,
+};
 pub use ids::{AuditId, BlobId, ExchangeId, ProjectId};
 pub use jobs::{
     AccessSpec, AccessVerdict, AttackType, CrawlSpec, IntruderSpec, JobLimits, JobRecord,

@@ -19,6 +19,7 @@ actor recorded as `desktop`.
 | Crawler | Crawl from in-scope URLs to fill the site map, as a job with limits |
 | Roles | Users to send as, with headers, a session and a login request |
 | Access control | Send captured requests again as each role and with no credentials, and compare |
+| Findings | What the scanner found, with evidence, and your decision on each |
 | Decoder | Run text through encode and decode steps and see each result |
 | Comparer | Compare two texts as lines, bytes or JSON, with ignore rules |
 | Match and replace | Rules that change proxied requests and responses |
@@ -220,6 +221,20 @@ The results show one row per request and a column per role. **same as
 original** (in red) means that role got the response the original user
 got; check whether it should have. **denied** means a 401, a 403 or a
 redirect to a login page.
+
+## Findings
+
+Passive checks read every in-scope exchange as it is captured or sent and
+never send anything. What they see becomes findings: one per issue and
+place, most severe first, with how often it was seen. Issues that belong
+to a whole host, such as a missing header, are listed once for the host.
+
+Each finding has a severity, a confidence (tentative, firm or certain),
+a description, a fix, evidence from the exchanges that show it, and steps
+to reproduce. Click an exchange in the evidence to open it in Traffic.
+Mark each finding confirmed, false positive or fixed; a fixed finding
+that shows up again opens again. **Scan history** runs the checks over
+traffic recorded before.
 
 ## WebSockets
 

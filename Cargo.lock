@@ -817,6 +817,7 @@ dependencies = [
 name = "krypton-application"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "futures-util",
  "krypton-codec",
  "krypton-domain",

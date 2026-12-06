@@ -6,6 +6,7 @@
 //! captures be streamed to disk later without a schema change.
 
 mod blobs;
+mod findings;
 mod jobs;
 mod migrations;
 mod repeater;
