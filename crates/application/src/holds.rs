@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use krypton_domain::{Actor, AuditEvent, AuditOutcome};
 use krypton_http_model::fix_content_length;
-use krypton_proxy::{DEFAULT_HOLD_TIMEOUT, HeldRequest, HoldController, HoldDecision, HoldPolicy};
+use krypton_proxy::{
+    DEFAULT_HOLD_TIMEOUT, HeldKind, HeldRequest, HoldController, HoldDecision, HoldPolicy,
+};
 use krypton_storage::Store;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -24,6 +26,9 @@ pub struct HoldRules {
     pub url_contains: Option<String>,
     /// Only hold these methods. Empty means every method.
     pub methods: Vec<String>,
+    /// Also hold the responses to requests these rules pick.
+    #[serde(default)]
+    pub responses: bool,
 }
 
 impl Default for HoldRules {
@@ -32,6 +37,7 @@ impl Default for HoldRules {
             in_scope_only: true,
             url_contains: None,
             methods: Vec::new(),
+            responses: false,
         }
     }
 }
@@ -137,8 +143,9 @@ impl InterceptSession {
 
     pub fn set_rules(&self, actor: &Actor, rules: HoldRules) -> Result<(), AppError> {
         let detail = format!(
-            "in scope only: {}; URL contains: {}; methods: {}",
+            "in scope only: {}; responses too: {}; URL contains: {}; methods: {}",
             rules.in_scope_only,
+            rules.responses,
             rules.url_contains.as_deref().unwrap_or("any"),
             if rules.methods.is_empty() {
                 "any".to_string()
@@ -146,6 +153,7 @@ impl InterceptSession {
                 rules.methods.join(", ")
             }
         );
+        self.controller.set_holds_responses(rules.responses);
         *self.rules.write().unwrap_or_else(|e| e.into_inner()) = rules;
         self.app.audit(
             AuditEvent::now(actor, "intercept.rules", AuditOutcome::Allowed).with_detail(detail),
@@ -156,8 +164,9 @@ impl InterceptSession {
         self.controller.pending()
     }
 
-    /// Forwards a held request. With `edited` set, those bytes are sent
-    /// instead; with `fix_length`, their Content-Length is corrected first.
+    /// Forwards a held request or response. With `edited` set, those bytes
+    /// are sent instead; with `fix_length`, their Content-Length is
+    /// corrected first.
     pub fn forward(
         &self,
         actor: &Actor,
@@ -167,7 +176,7 @@ impl InterceptSession {
     ) -> Result<(), AppError> {
         let held = self.held(id)?;
         let bytes = match edited {
-            Some(bytes) if fix_length => fix_content_length(&bytes).unwrap_or(bytes),
+            Some(bytes) if fix_length => fixed_length(held.kind, bytes),
             Some(bytes) => bytes,
             None => held.bytes.clone(),
         };
@@ -178,7 +187,11 @@ impl InterceptSession {
         self.app.audit(
             AuditEvent::now(actor, "intercept.forward", AuditOutcome::Allowed)
                 .with_target(held.url)
-                .with_detail(if changed { "edited" } else { "unchanged" }),
+                .with_detail(format!(
+                    "{}, {}",
+                    kind_name(held.kind),
+                    if changed { "edited" } else { "unchanged" }
+                )),
         )
     }
 
@@ -188,12 +201,34 @@ impl InterceptSession {
             .decide(id, HoldDecision::Drop)
             .ok_or_else(|| gone(id))?;
         self.app.audit(
-            AuditEvent::now(actor, "intercept.drop", AuditOutcome::Allowed).with_target(held.url),
+            AuditEvent::now(actor, "intercept.drop", AuditOutcome::Allowed)
+                .with_target(held.url)
+                .with_detail(kind_name(held.kind)),
         )
     }
 
     fn held(&self, id: u64) -> Result<HeldRequest, AppError> {
         self.controller.get(id).ok_or_else(|| gone(id))
+    }
+}
+
+fn kind_name(kind: HeldKind) -> &'static str {
+    match kind {
+        HeldKind::Request => "request",
+        HeldKind::Response => "response",
+    }
+}
+
+/// Corrects `Content-Length` after an edit. Responses go through the
+/// Inspector's lenient reader, which needs text; binary ones are sent as
+/// they are.
+fn fixed_length(kind: HeldKind, bytes: Vec<u8>) -> Vec<u8> {
+    match kind {
+        HeldKind::Request => fix_content_length(&bytes).unwrap_or(bytes),
+        HeldKind::Response => match std::str::from_utf8(&bytes) {
+            Ok(text) => krypton_codec::fix_length(text).into_bytes(),
+            Err(_) => bytes,
+        },
     }
 }
 

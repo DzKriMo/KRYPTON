@@ -1,7 +1,9 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use krypton_application::{AppError, HoldRules, InterceptSession, Krypton, MessagePart, Redaction};
+use krypton_application::{
+    AppError, HeldKind, HoldRules, InterceptSession, Krypton, MessagePart, Redaction,
+};
 use krypton_domain::{Actor, TrafficQuery};
 use krypton_proxy::{Proxy, ProxyConfig};
 use krypton_scope::{HostMatcher, ScopeRule};
@@ -165,7 +167,7 @@ async fn edited_requests_are_sent_recorded_with_their_original_and_audited() {
         .into_iter()
         .map(|e| (e.action, e.detail))
         .collect();
-    assert!(actions.contains(&("intercept.forward".into(), Some("edited".into()))));
+    assert!(actions.contains(&("intercept.forward".into(), Some("request, edited".into()))));
     assert!(actions.iter().any(|(a, _)| a == "intercept.on"));
 }
 
@@ -180,6 +182,7 @@ async fn rules_decide_what_is_held() {
                 in_scope_only: true,
                 url_contains: Some("/API/".into()),
                 methods: vec!["POST".into()],
+                responses: false,
             },
         )
         .expect("rules");
@@ -242,4 +245,72 @@ async fn out_of_scope_requests_are_not_held_by_default() {
     .await;
     assert!(response.starts_with("HTTP/1.1 200"));
     assert!(s.session.pending().is_empty());
+}
+
+#[tokio::test]
+async fn responses_can_be_held_edited_and_given_a_matching_length() {
+    let s = setup().await;
+    s.session.set_enabled(&Actor::Desktop, true).expect("on");
+    s.session
+        .set_rules(
+            &Actor::Desktop,
+            HoldRules {
+                responses: true,
+                ..HoldRules::default()
+            },
+        )
+        .expect("rules");
+    let proxy = s.proxy;
+    let url = format!("http://{}/r", s.origin);
+    let raw = format!("GET {url} HTTP/1.1\r\nConnection: close\r\n\r\n");
+    let client = tokio::spawn(async move { request(proxy, raw).await });
+
+    let held = first_held(&s.session).await;
+    assert_eq!(held.kind, HeldKind::Request);
+    s.session
+        .forward(&Actor::Desktop, held.id, None, true)
+        .expect("forward request");
+    let held = first_held(&s.session).await;
+    assert_eq!(held.kind, HeldKind::Response);
+    let edited =
+        b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\nchanged by a person"
+            .to_vec();
+    s.session
+        .forward(&Actor::Desktop, held.id, Some(edited), true)
+        .expect("forward response");
+
+    let response = client.await.expect("client");
+    assert_eq!(
+        response,
+        "HTTP/1.1 200 OK\r\nContent-Length: 19\r\nConnection: close\r\n\r\nchanged by a person"
+    );
+    let entry = s.app.audit_log(1, 0).expect("audit").remove(0);
+    assert_eq!(entry.action, "intercept.forward");
+    assert_eq!(entry.detail.as_deref(), Some("response, edited"));
+
+    let mut record = None;
+    for _ in 0..200 {
+        record = s
+            .app
+            .search_traffic(&TrafficQuery::default())
+            .expect("search")
+            .into_iter()
+            .next();
+        if record.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let id = record.expect("recorded").id;
+    let original = s
+        .app
+        .message(
+            &Actor::Cli,
+            id,
+            MessagePart::OriginalResponse,
+            Redaction::Redact,
+        )
+        .expect("read")
+        .expect("kept");
+    assert!(String::from_utf8_lossy(&original.bytes).contains("GET /r HTTP/1.1"));
 }

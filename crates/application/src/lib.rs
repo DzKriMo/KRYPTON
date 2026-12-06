@@ -26,7 +26,7 @@ pub use intercept::InterceptMode;
 pub use krypton_codec as codec;
 pub use krypton_proxy::client::ClientOptions;
 pub use krypton_proxy::{
-    HeldRequest, ProxyCredentials, UpstreamKind, UpstreamProxy, WebSocketRegistry,
+    HeldKind, HeldRequest, ProxyCredentials, UpstreamKind, UpstreamProxy, WebSocketRegistry,
 };
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
 pub use rewrite::{ProjectRewriter, apply_rules};
