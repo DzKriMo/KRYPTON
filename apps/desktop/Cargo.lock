@@ -1854,6 +1854,7 @@ dependencies = [
 name = "krypton-application"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "krypton-codec",
  "krypton-domain",
  "krypton-http-model",
@@ -1896,6 +1897,7 @@ dependencies = [
  "krypton-scope",
  "krypton-tls",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-updater",

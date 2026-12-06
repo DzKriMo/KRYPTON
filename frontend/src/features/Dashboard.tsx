@@ -51,9 +51,51 @@ export function Dashboard({
           {policy === "in_scope" ? "Turn MCP sending off" : "Allow MCP sending"}
         </button>
       </div>
+      <ExportProject />
       <Updates />
       {error && <div className="banner error">{error}</div>}
     </section>
+  );
+}
+
+/** Writes the project to a new folder, redacted. */
+function ExportProject() {
+  const [dir, setDir] = useState("");
+  const [inScopeOnly, setInScopeOnly] = useState(true);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const run = async () => {
+    try {
+      const m = await api.exportProject(dir, inScopeOnly, [], false);
+      setMessage(
+        `Exported ${m.exchanges} exchanges, ${m.findings} findings and ${m.hypotheses} hypotheses, redacted. ${m.not_exported}`,
+      );
+    } catch (e) {
+      setMessage(errorText(e));
+    }
+  };
+
+  return (
+    <>
+      <h3>Export</h3>
+      <div className="card">
+        <p className="muted small">
+          Scope, traffic, findings and hypotheses as JSON files in a new folder, with credentials and secrets
+          redacted. Import with <span className="mono">krypton project import</span>.
+        </p>
+        <div className="row wrap">
+          <input className="grow" placeholder="New folder, such as D:\exports\shop" value={dir} onChange={(e) => setDir(e.target.value)} />
+          <label className="check">
+            <input type="checkbox" checked={inScopeOnly} onChange={(e) => setInScopeOnly(e.target.checked)} />
+            In-scope traffic only
+          </label>
+          <button onClick={() => void run()} disabled={dir.trim() === ""}>
+            Export
+          </button>
+        </div>
+        {message && <p className="small">{message}</p>}
+      </div>
+    </>
   );
 }
 

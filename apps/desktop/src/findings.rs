@@ -1,7 +1,10 @@
 //! Tauri commands for scanner findings (ADR 0018) and the callback
 //! server for blind checks (ADR 0020).
 
-use krypton_application::{CallbackPoll, PassiveScan};
+use krypton_application::{
+    CallbackPoll, ExportManifest, ExportOptions, PassiveScan, Redactor, ReportOptions, render_html,
+    render_markdown,
+};
 use krypton_domain::{CallbackConfig, Finding, FindingQuery};
 use tauri::State;
 use uuid::Uuid;
@@ -121,4 +124,64 @@ pub async fn poll_callbacks(state: State<'_, AppState>) -> Result<CallbackPoll> 
     let app = state.app()?;
     let options = app.client_options().map_err(text)?;
     app.poll_callbacks(&ACTOR, &options).await.map_err(text)
+}
+
+fn redactor(patterns: &[String], reveal: bool) -> Result<Redactor> {
+    if reveal {
+        return Ok(Redactor::none());
+    }
+    Redactor::new(patterns).map_err(text)
+}
+
+/// A report as text, for the frontend to save.
+#[tauri::command]
+pub async fn report_text(
+    format: String,
+    min_severity: Option<String>,
+    statuses: Vec<String>,
+    include_messages: bool,
+    redact: Vec<String>,
+    reveal: bool,
+    state: State<'_, AppState>,
+) -> Result<String> {
+    let options = ReportOptions {
+        min_severity: min_severity
+            .filter(|s| !s.is_empty())
+            .map(|s| s.parse())
+            .transpose()?,
+        statuses: statuses
+            .iter()
+            .map(|s| s.parse())
+            .collect::<std::result::Result<_, String>>()?,
+        host: None,
+        include_messages,
+        redactor: redactor(&redact, reveal)?,
+    };
+    let report = state.app()?.report(&ACTOR, &options).map_err(text)?;
+    match format.as_str() {
+        "html" => Ok(render_html(&report)),
+        "json" => serde_json::to_string_pretty(&report).map_err(text),
+        _ => Ok(render_markdown(&report)),
+    }
+}
+
+#[tauri::command]
+pub async fn export_project(
+    dir: String,
+    in_scope_only: bool,
+    redact: Vec<String>,
+    reveal: bool,
+    state: State<'_, AppState>,
+) -> Result<ExportManifest> {
+    state
+        .app()?
+        .export_project(
+            &ACTOR,
+            std::path::Path::new(dir.trim()),
+            &ExportOptions {
+                redactor: redactor(&redact, reveal)?,
+                in_scope_only,
+            },
+        )
+        .map_err(text)
 }

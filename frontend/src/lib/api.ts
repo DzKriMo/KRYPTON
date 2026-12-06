@@ -589,6 +589,19 @@ export const api = {
   findings: (minSeverity: string, status: string, host: string) =>
     invoke<Finding[]>("findings", { minSeverity, status, host }),
   markFinding: (id: string, status: FindingStatus) => invoke<Finding>("mark_finding", { id, status }),
+  reportText: (
+    format: "md" | "html" | "json",
+    minSeverity: string,
+    statuses: string[],
+    includeMessages: boolean,
+    redact: string[],
+    reveal: boolean,
+  ) => invoke<string>("report_text", { format, minSeverity, statuses, includeMessages, redact, reveal }),
+  exportProject: (dir: string, inScopeOnly: boolean, redact: string[], reveal: boolean) =>
+    invoke<{ exchanges: number; findings: number; hypotheses: number; redacted: boolean; not_exported: string }>(
+      "export_project",
+      { dir, inScopeOnly, redact, reveal },
+    ),
   testPlans: () => invoke<PlanView[]>("test_plans"),
   decidePlan: (planId: string, approve: boolean) => invoke<PlanView>("decide_plan", { planId, approve }),
   hypotheses: () => invoke<Hypothesis[]>("hypotheses"),

@@ -257,6 +257,15 @@ ADR 0019, usually by sending a second probe that must behave as
 predicted. Only GET, HEAD and OPTIONS requests are tested unless you tick
 **Methods that change data**. Pick a role to scan logged-in pages.
 
+**Report** saves the findings shown by the severity and status filters
+(open and confirmed when no status is picked) as HTML, Markdown or
+JSON. Credentials and secrets are redacted. Tick **Messages** to embed
+the requests and responses behind the evidence.
+
+To hand over a whole project, use **Export** on the Dashboard: give a
+new folder, and scope, traffic, findings and hypotheses are written
+there as JSON files, redacted. `krypton project import` reads them back.
+
 **Callbacks** points the project at a callback server you run with
 `krypton oast serve` (ADR 0020): its address, its token and, if its DNS
 listener serves a domain, that domain. With one set, scans also test for

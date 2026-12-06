@@ -7,6 +7,16 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Reports and project export (ADR 0022): `krypton report` writes
+  findings as Markdown, a self-contained HTML page or JSON
+  (`krypton-report/1`), optionally with the evidence requests and
+  responses. `krypton project export` writes scope, traffic, findings
+  and hypotheses to a folder of JSON files (`krypton-export/1`), and
+  `krypton project import` makes a new project from one. Credentials and
+  secrets are redacted unless a person asks otherwise. Also on the
+  desktop Findings page and Dashboard, and as the MCP tool
+  `generate_report`. Formats are described in `docs/formats.md`.
+
 - Agent workflow over MCP (ADR 0021): a surface summary of what is in
   scope and worth a look; hypotheses an AI client records, kept apart
   from findings until a person promotes them; and test plans (crawls,

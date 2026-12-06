@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::store::{Store, StoreError, from_ms, to_ms, to_u64};
+use crate::store::{Store, StoreError, from_ms, to_i64, to_ms, to_u64};
 
 type Result<T> = std::result::Result<T, StoreError>;
 
@@ -198,6 +198,39 @@ impl Store {
             .parse()
             .map_err(|_| StoreError::Corrupt(format!("finding id `{id}`")))?;
         Ok((id, false))
+    }
+
+    /// Stores a finding exactly as given, for importing a project. A
+    /// finding with the same key already present is left alone. Returns
+    /// whether it was added.
+    pub fn import_finding(&self, f: &Finding) -> Result<bool> {
+        let key = format!("{}|{}|{}|{}", f.check, f.host, f.location, f.detail);
+        let added = self.lock().execute(
+            "INSERT OR IGNORE INTO findings (id, key, check_id, title, severity, confidence, host,
+                location, detail, description, remediation, reproduction, evidence, count,
+                status, first_ms, last_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            params![
+                f.id.to_string(),
+                key,
+                f.check,
+                f.title,
+                rank(&SEVERITIES, &f.severity),
+                rank(&CONFIDENCES, &f.confidence),
+                f.host,
+                f.location,
+                f.detail,
+                f.description,
+                f.remediation,
+                json(&f.reproduction)?,
+                json(&f.evidence)?,
+                to_i64(f.count)?,
+                f.status.as_str(),
+                to_ms(f.first_seen),
+                to_ms(f.last_seen),
+            ],
+        )?;
+        Ok(added == 1)
     }
 
     pub fn finding(&self, id: Uuid) -> Result<Option<Finding>> {

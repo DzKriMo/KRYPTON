@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 krypton-codec.workspace = true
 krypton-oast.workspace = true
+base64.workspace = true
 krypton-domain.workspace = true
 krypton-http-model.workspace = true
 krypton-proxy.workspace = true

@@ -42,6 +42,8 @@ defend against and where. It will grow with the code.
 | An AI client running scans or crawls nobody asked for | MCP clients can only propose test plans; a plan runs after a person approves it, as the exact steps shown, within its budget and time, one step at a time; agents cannot approve plans, promote hypotheses or mark findings |
 | An approved plan being used for more than it says | Plan jobs run as the plan's own actor, which can send but cannot change settings, roles, variables, rules or scope; the budget counts every request sent by the plan's jobs |
 | An AI client's guess being reported as a finding | Hypotheses are stored apart from findings, labelled unverified, and become findings only when a person promotes them |
+| A report or export leaking the tester's sessions and keys | Everything leaving the project passes one redactor: credential headers, tokens, keys, private keys and password-like parameters; turning it off takes a person, is audited and is marked in the output; roles, variables, rules and the callback token are never exported; AI clients cannot export or turn redaction off |
+| A malicious page attacking whoever opens an HTML report | Everything from the project is escaped; the page runs no scripts, loads nothing and sets its own Content-Security-Policy |
 | An AI client starting a large attack | MCP jobs need the project's MCP send policy and are held to 2 per second, 1 at a time and 500 requests |
 | Repeater reaching out-of-scope hosts | The exact destination URL is checked before connecting; refusals are audited and nothing is sent |
 | Tampering with the audit log through the database | Triggers reject updates and deletes (this stops mistakes, not someone with file access) |

@@ -71,6 +71,9 @@ server and a first desktop app. There is no crawler or scanner yet. See
   path traversal, open redirect, template injection and command
   injection, each reported only when it meets a written confirmation
   standard, usually a second probe that must behave as predicted.
+- **Reports and exports that leave credentials behind.** Markdown, HTML
+  or JSON reports and whole-project exports, with cookies, tokens, keys
+  and passwords redacted on the way out.
 - **A published benchmark.** Against Juice Shop, DVWA and crAPI the
   scanner found 13 of 16 known flaws with no false positives; the
   method, scripts and misses are in [bench/](bench/README.md).

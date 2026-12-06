@@ -2,7 +2,9 @@
 //! own, the surface summary, findings, hypotheses, and test plans that
 //! run only after a person approves them.
 
-use krypton_application::{Krypton, NewHypothesis, NewPlan};
+use krypton_application::{
+    Krypton, NewHypothesis, NewPlan, Redactor, ReportOptions, render_markdown,
+};
 use krypton_domain::{
     Actor, ExchangeId, Finding, FindingQuery, HypothesisStatus, PlanBudget, PlanStatus, PlanStep,
 };
@@ -172,6 +174,21 @@ pub fn definitions() -> Vec<Value> {
             "annotations": sends,
         }),
         json!({
+            "name": "generate_report",
+            "description": "A report of findings in Markdown or as JSON (format krypton-report/1), with credentials and secrets redacted. Open and confirmed findings unless statuses are given.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "format": { "type": "string", "enum": ["markdown", "json"], "default": "markdown" },
+                    "min_severity": { "type": "string", "enum": ["info", "low", "medium", "high", "critical"] },
+                    "statuses": { "type": "array", "items": { "type": "string", "enum": ["open", "confirmed", "false_positive", "fixed"] } },
+                    "host": { "type": "string" }
+                },
+                "additionalProperties": false
+            },
+            "annotations": read_only,
+        }),
+        json!({
             "name": "get_job",
             "description": "A job's status and progress: how many requests were sent and failed.",
             "inputSchema": { "type": "object", "properties": { "job_id": id("Job id.") }, "required": ["job_id"], "additionalProperties": false },
@@ -201,6 +218,7 @@ pub fn call(
         "list_test_plans" => no_target(list_plans(app, args)),
         "run_plan_step" => run_step(app, actor, sender, args),
         "get_job" => job(app, args),
+        "generate_report" => no_target(report(app, actor, args)),
         _ => return None,
     })
 }
@@ -499,4 +517,49 @@ fn job(app: &Krypton, args: &Value) -> Outcome {
         .and_then(|id| app.job(id).map_err(text))
         .and_then(to_value);
     with_target(result, args.job_id)
+}
+
+/// Most report text one call returns.
+const MAX_REPORT: usize = 256 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportArgs {
+    format: Option<String>,
+    min_severity: Option<String>,
+    #[serde(default)]
+    statuses: Vec<String>,
+    host: Option<String>,
+}
+
+fn report(app: &Krypton, actor: &Actor, args: &Value) -> Result<Value, String> {
+    let args: ReportArgs = parse_args(args)?;
+    let options = ReportOptions {
+        min_severity: args.min_severity.map(|s| s.parse()).transpose()?,
+        statuses: args
+            .statuses
+            .iter()
+            .map(|s| s.parse())
+            .collect::<Result<_, String>>()?,
+        host: args.host,
+        include_messages: false,
+        redactor: Redactor::new(&[]).map_err(text)?,
+    };
+    let report = app.report(actor, &options).map_err(text)?;
+    match args.format.as_deref().unwrap_or("markdown") {
+        "json" => to_value(&report),
+        "markdown" => {
+            let mut markdown = render_markdown(&report);
+            if markdown.len() > MAX_REPORT {
+                let mut end = MAX_REPORT;
+                while !markdown.is_char_boundary(end) {
+                    end -= 1;
+                }
+                markdown.truncate(end);
+                markdown.push_str("\n\n[Report cut; filter by severity or host for the rest.]\n");
+            }
+            Ok(json!({ "findings": report.findings.len(), "markdown": markdown }))
+        }
+        other => Err(format!("unknown format `{other}`; use markdown or json")),
+    }
 }

@@ -159,6 +159,7 @@ fn tools_are_listed_with_schemas() {
             "propose_test_plan",
             "list_test_plans",
             "run_plan_step",
+            "generate_report",
             "get_job"
         ]
     );

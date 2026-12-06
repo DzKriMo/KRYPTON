@@ -92,9 +92,11 @@ Goal: a manual engagement without needing another proxy.
 - [ ] Assessments as code, run headless in CI with finding diffs
 - [ ] Shared projects for teams
 - [ ] WASM plugins with declared permissions
-- [ ] Reports in Markdown, HTML and JSON with redaction
+- [x] Reports in Markdown, HTML and JSON with redaction
+      ([ADR 0022](docs/decisions/0022-reports-and-export.md))
 
 ## Housekeeping
 
 - [ ] History retention limits and blob cleanup
-- [ ] Project export with redaction
+- [x] Project export with redaction, and import
+      ([ADR 0022](docs/decisions/0022-reports-and-export.md))

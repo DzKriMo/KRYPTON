@@ -9,12 +9,14 @@ mod agent;
 mod capture;
 mod crawler;
 mod diff;
+mod export;
 mod holds;
 mod inspector;
 mod intercept;
 mod intruder;
 mod jobs;
 mod repeater;
+mod report;
 mod rewrite;
 mod roles;
 mod scanner;
@@ -30,6 +32,7 @@ pub use diff::{
     CompareMode, CompareOptions, Comparison, DiffKind, DiffLine, DiffRow, DiffSide,
     compare_content, diff_lines, diff_text,
 };
+pub use export::{EXPORT_FORMAT, ExportManifest, ExportOptions, NOT_EXPORTED};
 pub use holds::{HoldRules, InterceptSession};
 pub use intercept::InterceptMode;
 pub use intruder::{Attack, MARKER, Template};
@@ -41,6 +44,10 @@ pub use krypton_proxy::{
 };
 pub use krypton_storage::{ResultOrder, ResultQuery};
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
+pub use report::{
+    REPORT_FORMAT, Redactor, Report, ReportEvidence, ReportFinding, ReportOptions, render_html,
+    render_markdown,
+};
 pub use rewrite::{ProjectRewriter, apply_rules};
 pub use scanner::{CallbackPoll, PassiveScan};
 pub use service::{

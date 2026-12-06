@@ -89,6 +89,8 @@ fn main() {
             findings::findings,
             findings::mark_finding,
             findings::scan_history,
+            findings::report_text,
+            findings::export_project,
             findings::callback_settings,
             findings::set_callback_settings,
             findings::clear_callback_settings,

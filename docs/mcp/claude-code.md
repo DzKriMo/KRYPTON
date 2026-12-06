@@ -61,6 +61,7 @@ as a subprocess and talks to it on stdin and stdout.
 | `list_test_plans` | Every plan with its status, budget used and steps left |
 | `run_plan_step` | Starts one step of an approved plan as a background job |
 | `get_job` | A job's status and progress |
+| `generate_report` | A redacted report of findings in Markdown or JSON |
 
 The first eleven tools are read-only. MCP clients cannot read or use
 project variables. MCP clients cannot send WebSocket

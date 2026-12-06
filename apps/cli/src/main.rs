@@ -6,6 +6,7 @@ mod findings;
 mod jobs;
 mod oast;
 mod output;
+mod report;
 mod roles;
 mod rules;
 mod tools;
@@ -119,6 +120,12 @@ enum Command {
     /// you have checked into findings.
     #[command(subcommand)]
     Hypotheses(HypothesesCommand),
+    /// Write a report of findings in Markdown, HTML or JSON. Credentials
+    /// and secrets are redacted.
+    Report(ReportArgs),
+    /// Export a project to a folder of JSON files, redacted, or import one.
+    #[command(subcommand)]
+    Project(ProjectCommand),
     /// What has been captured in scope, and the endpoints worth a look.
     Surface {
         /// Print JSON.
@@ -778,6 +785,66 @@ struct SendArgs {
     reveal: bool,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum ReportFormat {
+    Md,
+    Html,
+    Json,
+}
+
+#[derive(Args)]
+struct ReportArgs {
+    #[arg(long, value_enum, default_value = "md")]
+    format: ReportFormat,
+    /// Write to this file instead of standard output.
+    #[arg(long, short = 'o')]
+    out: Option<PathBuf>,
+    /// info, low, medium, high or critical.
+    #[arg(long)]
+    min_severity: Option<String>,
+    /// Findings with this status. Repeatable. Default: open and confirmed.
+    #[arg(long)]
+    status: Vec<String>,
+    #[arg(long)]
+    host: Option<String>,
+    /// Include the requests and responses behind the evidence, redacted.
+    #[arg(long)]
+    messages: bool,
+    /// Also redact text matching this regular expression. Repeatable.
+    #[arg(long, value_name = "REGEX")]
+    redact: Vec<String>,
+    /// Redact nothing. The report may then contain credentials. Audited.
+    #[arg(long)]
+    reveal: bool,
+}
+
+#[derive(Subcommand)]
+enum ProjectCommand {
+    /// Write the project's scope, traffic, findings and hypotheses to a new
+    /// folder. Roles, variables, rules and the audit log are left out.
+    Export {
+        dir: PathBuf,
+        /// Leave out traffic that was not in scope.
+        #[arg(long)]
+        in_scope_only: bool,
+        /// Also redact text matching this regular expression. Repeatable.
+        #[arg(long, value_name = "REGEX")]
+        redact: Vec<String>,
+        /// Redact nothing. Audited.
+        #[arg(long)]
+        reveal: bool,
+    },
+    /// Create a new project from an export.
+    Import {
+        export: PathBuf,
+        /// Where to create the project.
+        dest: PathBuf,
+        /// Name for the project. Defaults to the exported one.
+        #[arg(long)]
+        name: Option<String>,
+    },
+}
+
 #[derive(Subcommand)]
 enum PlansCommand {
     /// List plans, newest first.
@@ -962,6 +1029,8 @@ fn main() -> anyhow::Result<()> {
         Command::Plans(cmd) => agent::plans(&cli.project, cmd),
         Command::Hypotheses(cmd) => agent::hypotheses(&cli.project, cmd),
         Command::Surface { json } => agent::surface(&cli.project, json),
+        Command::Report(args) => report::report(&cli.project, args),
+        Command::Project(cmd) => report::project(&cli.project, cmd),
         Command::Access(cmd) => jobs::access(&cli.project, cmd),
         Command::Jobs(cmd) => jobs::jobs(&cli.project, cmd),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),

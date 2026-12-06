@@ -127,6 +127,26 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
     }
   };
 
+  const [reportFormat, setReportFormat] = useState<"md" | "html" | "json">("html");
+  const [withMessages, setWithMessages] = useState(false);
+
+  const downloadReport = async () => {
+    try {
+      const text = await api.reportText(reportFormat, minSeverity, status ? [status] : [], withMessages, [], false);
+      const types = { md: "text/markdown", html: "text/html", json: "application/json" };
+      const url = URL.createObjectURL(new Blob([text], { type: types[reportFormat] }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `findings.${reportFormat}`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setNote("Report saved, with credentials and secrets redacted.");
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
   const scan = async () => {
     try {
       const result = await api.scanHistory();
@@ -159,6 +179,22 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
           <span className="grow" />
           <button className="subtle" onClick={() => void scan()} title="Run the passive checks over all in-scope history; sends nothing">
             Scan history
+          </button>
+          <select value={reportFormat} onChange={(e) => setReportFormat(e.target.value as "md" | "html" | "json")} aria-label="Report format">
+            <option value="html">HTML</option>
+            <option value="md">Markdown</option>
+            <option value="json">JSON</option>
+          </select>
+          <label className="check" title="Embed the redacted requests and responses behind the evidence">
+            <input type="checkbox" checked={withMessages} onChange={(e) => setWithMessages(e.target.checked)} />
+            Messages
+          </label>
+          <button
+            className="subtle"
+            onClick={() => void downloadReport()}
+            title="The findings shown by the severity and status filters; open and confirmed when no status is picked"
+          >
+            Report
           </button>
         </div>
         <div className="toolbar">
