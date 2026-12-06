@@ -18,3 +18,4 @@ changes, add a new record that supersedes the old one.
 | [0010](0010-decoder-and-comparer.md) | Decoder and Comparer | Accepted |
 | [0011](0011-rewrite-upstream-and-auth.md) | Match-and-replace, upstream proxies and listener authentication | Accepted |
 | [0012](0012-intercepting-responses.md) | Intercepting responses | Accepted |
+| [0013](0013-releases-and-updates.md) | Releases, signatures and updates | Accepted |
