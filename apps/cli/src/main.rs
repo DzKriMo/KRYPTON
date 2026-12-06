@@ -2,6 +2,7 @@
 
 mod commands;
 mod output;
+mod rules;
 mod tools;
 
 use std::net::SocketAddr;
@@ -77,6 +78,9 @@ enum Command {
         #[arg(long)]
         reveal: bool,
     },
+    /// Match-and-replace rules applied to proxied traffic.
+    #[command(subcommand)]
+    Rules(RulesCommand),
     /// Endpoints found in captured traffic, by host and path.
     #[command(subcommand)]
     Sitemap(SitemapCommand),
@@ -100,6 +104,64 @@ enum Command {
     /// Model Context Protocol server.
     #[command(subcommand)]
     Mcp(McpCommand),
+}
+
+#[derive(Subcommand)]
+enum RulesCommand {
+    /// List rules in the order they apply.
+    List,
+    /// Add a rule. It applies to in-scope traffic unless --all-hosts.
+    Add(AddRewriteArgs),
+    /// Remove a rule.
+    Remove { id: uuid::Uuid },
+    /// Turn a rule on.
+    Enable { id: uuid::Uuid },
+    /// Turn a rule off.
+    Disable { id: uuid::Uuid },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum RuleTargetArg {
+    Request,
+    Response,
+}
+
+#[derive(Args)]
+#[group(id = "action", required = true, multiple = false)]
+struct RewriteActionArgs {
+    /// Replace PATTERN with REPLACEMENT in the start line and headers.
+    #[arg(long, num_args = 2, value_names = ["PATTERN", "REPLACEMENT"], group = "action")]
+    replace_head: Option<Vec<String>>,
+    /// Replace PATTERN with REPLACEMENT in the body.
+    #[arg(long, num_args = 2, value_names = ["PATTERN", "REPLACEMENT"], group = "action")]
+    replace_body: Option<Vec<String>>,
+    /// Set header NAME to VALUE, replacing or adding it.
+    #[arg(long, num_args = 2, value_names = ["NAME", "VALUE"], group = "action")]
+    set_header: Option<Vec<String>>,
+    /// Remove every header called NAME.
+    #[arg(long, value_name = "NAME", group = "action")]
+    remove_header: Option<String>,
+}
+
+#[derive(Args)]
+struct AddRewriteArgs {
+    /// A short name, shown in history when the rule changes something.
+    #[arg(long)]
+    name: String,
+    /// Which messages the rule changes.
+    #[arg(long, value_enum)]
+    target: RuleTargetArg,
+    #[command(flatten)]
+    action: RewriteActionArgs,
+    /// Treat the pattern as a regular expression ($1 for groups).
+    #[arg(long)]
+    regex: bool,
+    /// Apply to every host, not only in-scope ones.
+    #[arg(long)]
+    all_hosts: bool,
+    /// Add the rule switched off.
+    #[arg(long)]
+    disabled: bool,
 }
 
 #[derive(Subcommand)]
@@ -281,6 +343,20 @@ struct ProxyArgs {
     /// With --intercept-https, decrypt every host, not only in-scope ones.
     #[arg(long, requires = "intercept_https")]
     intercept_out_of_scope: bool,
+    /// Require clients to log in to the proxy with user:password (Basic).
+    /// Required with --allow-remote unless --no-auth is given.
+    #[arg(long, env = "KRYPTON_PROXY_AUTH", value_name = "USER:PASSWORD")]
+    auth: Option<String>,
+    /// With --allow-remote, run without a password anyway.
+    #[arg(long, requires = "allow_remote", conflicts_with = "auth")]
+    no_auth: bool,
+    /// Send traffic through another proxy, such as socks5://127.0.0.1:1080.
+    /// Overrides the project's upstream setting for this run.
+    #[arg(long, value_name = "URL")]
+    upstream: Option<String>,
+    /// Ignore the project's match-and-replace rules for this run.
+    #[arg(long)]
+    no_rules: bool,
     #[command(flatten)]
     ca: CaDir,
 }
@@ -339,6 +415,9 @@ enum SettingsCommand {
     Show,
     /// Whether MCP clients may send requests: `off` (default) or `in-scope`.
     McpSend { policy: String },
+    /// Another proxy for all traffic, such as socks5://user:pass@host:1080
+    /// or http://host:8080, or `none`.
+    Upstream { url: String },
 }
 
 #[derive(Subcommand)]
@@ -422,6 +501,7 @@ fn main() -> anyhow::Result<()> {
         Command::Compare(args) => tools::compare(args),
         Command::Decode(args) => tools::decode(args),
         Command::Inspect { id, part, reveal } => commands::inspect(&cli.project, &id, part, reveal),
+        Command::Rules(cmd) => rules::run(&cli.project, cmd),
         Command::Sitemap(cmd) => commands::sitemap(&cli.project, cmd),
         Command::Send(args) => commands::send(&cli.project, args),
         Command::Replay { id, reveal } => commands::replay(&cli.project, &id, reveal),

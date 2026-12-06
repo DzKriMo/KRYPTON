@@ -5,11 +5,11 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use krypton_application::{
     InterceptMode, Krypton, McpSendPolicy, MessagePart, Redaction, SendRequest, SiteMapEndpoint,
-    SiteMapQuery, default_client_options,
+    SiteMapQuery,
 };
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, ExchangeId, TrafficQuery, WsDirection};
 use krypton_http_model::crlf_head;
-use krypton_proxy::{Interceptor, Proxy, ProxyConfig};
+use krypton_proxy::{Interceptor, Proxy, ProxyConfig, ProxyCredentials, UpstreamProxy};
 use krypton_scope::{HostMatcher, PathPrefix, RuleAction, Scheme, ScopeRule, Verdict};
 use krypton_tls::{CA_CERT_FILE, CA_KEY_FILE, CertificateAuthority, default_ca_dir};
 
@@ -133,16 +133,34 @@ fn build_rule(args: AddRuleArgs) -> Result<ScopeRule> {
 }
 
 pub fn proxy(project: &Path, args: ProxyArgs) -> Result<()> {
-    if !args.listen.ip().is_loopback() && !args.allow_remote {
+    let remote = !args.listen.ip().is_loopback();
+    if remote && !args.allow_remote {
         bail!(
             "{} is not a loopback address; pass --allow-remote if other machines should be able to use this proxy",
             args.listen
         );
     }
+    if remote && args.auth.is_none() && !args.no_auth {
+        bail!(
+            "a proxy reachable from other machines needs a password: pass --auth user:password, or --no-auth to run without one"
+        );
+    }
     let app = open(project)?;
+    let auth = args
+        .auth
+        .as_deref()
+        .map(str::parse::<ProxyCredentials>)
+        .transpose()
+        .map_err(anyhow::Error::msg)?;
+    let upstream = match &args.upstream {
+        Some(url) => Some(url.parse::<UpstreamProxy>().map_err(anyhow::Error::msg)?),
+        None => app.upstream_proxy()?,
+    };
     let config = ProxyConfig {
         listen: args.listen,
         max_capture_bytes: args.max_capture_bytes,
+        upstream: upstream.clone(),
+        auth: auth.clone(),
         ..ProxyConfig::default()
     };
     let interception = if args.intercept_https {
@@ -163,6 +181,10 @@ pub fn proxy(project: &Path, args: ProxyArgs) -> Result<()> {
         let mut proxy = Proxy::bind(config, app.capture_sink())
             .await
             .with_context(|| format!("could not listen on {}", args.listen))?;
+        let rules = app.rewrite_rules()?.iter().filter(|r| r.enabled).count();
+        if !args.no_rules {
+            proxy = proxy.with_rewriter(app.rewriter());
+        }
         let https = match &interception {
             None => "HTTPS is tunnelled without inspection".to_string(),
             Some((interceptor, mode)) => {
@@ -179,13 +201,31 @@ pub fn proxy(project: &Path, args: ProxyArgs) -> Result<()> {
             }
         };
         let addr = proxy.local_addr()?;
+        let mut notes = vec![https];
+        if let Some(upstream) = &upstream {
+            notes.push(format!("traffic goes through {upstream}"));
+        }
+        if let Some(auth) = &auth {
+            notes.push(format!("clients log in as {}", auth.username));
+        } else if remote {
+            notes.push("no password is required".to_string());
+        }
+        notes.push(if args.no_rules {
+            "match-and-replace rules are off".to_string()
+        } else {
+            format!("{} match-and-replace rules enabled", rules)
+        });
+        let detail = notes.join("; ");
         app.audit(
             AuditEvent::now(&Actor::Cli, "proxy.start", AuditOutcome::Allowed)
                 .with_target(addr.to_string())
-                .with_detail(https.clone()),
+                .with_detail(detail.clone()),
         )?;
         println!("Proxy listening on http://{addr}");
-        println!("{https}. Press Ctrl+C to stop.");
+        for note in &notes {
+            println!("  {note}");
+        }
+        println!("Press Ctrl+C to stop.");
 
         proxy
             .run(async {
@@ -380,6 +420,12 @@ fn print_exchange(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<()> {
     if record.original_request_blob.is_some() {
         println!("Changed before sending: the request below is what was sent");
     }
+    if record.original_response_blob.is_some() {
+        println!("Changed before the client got it: the response below is what it received");
+    }
+    for note in &record.rewrites {
+        println!("Match and replace: {note}");
+    }
     if record.status_code == Some(101) {
         let count = app.websocket_message_count(id)?;
         println!("WebSocket: {count} messages, see `krypton traffic ws {id}`");
@@ -388,14 +434,20 @@ fn print_exchange(app: &Krypton, id: ExchangeId, reveal: bool) -> Result<()> {
         MessagePart::Request,
         MessagePart::OriginalRequest,
         MessagePart::Response,
+        MessagePart::OriginalResponse,
     ] {
         let label = match part {
             MessagePart::Request => "request",
             MessagePart::OriginalRequest => "original request, as the client sent it",
             MessagePart::Response => "response",
+            MessagePart::OriginalResponse => "original response, as the server sent it",
         };
         let message = app.message(&Actor::Cli, id, part, redaction)?;
-        if message.is_none() && part == MessagePart::OriginalRequest {
+        let optional = matches!(
+            part,
+            MessagePart::OriginalRequest | MessagePart::OriginalResponse
+        );
+        if message.is_none() && optional {
             continue;
         }
         println!();
@@ -657,7 +709,7 @@ pub fn send(project: &Path, args: SendArgs) -> Result<()> {
         request = crlf_head(&request);
     }
     let parent = args.parent.as_deref().map(parse_exchange_id).transpose()?;
-    let options = default_client_options()?;
+    let options = app.client_options()?;
     let runtime = tokio::runtime::Runtime::new()?;
     let record = runtime.block_on(app.send_request(
         &Actor::Cli,
@@ -674,7 +726,7 @@ pub fn send(project: &Path, args: SendArgs) -> Result<()> {
 pub fn replay(project: &Path, id: &str, reveal: bool) -> Result<()> {
     let app = open(project)?;
     let id = parse_exchange_id(id)?;
-    let options = default_client_options()?;
+    let options = app.client_options()?;
     let runtime = tokio::runtime::Runtime::new()?;
     let record = runtime.block_on(app.replay(&Actor::Cli, id, &options))?;
     print_exchange(&app, record.id, reveal)
@@ -685,6 +737,18 @@ pub fn settings(project: &Path, command: SettingsCommand) -> Result<()> {
     match command {
         SettingsCommand::Show => {
             println!("mcp-send  {}", app.mcp_send_policy()?);
+            match app.upstream_proxy()? {
+                Some(upstream) => println!("upstream  {upstream}"),
+                None => println!("upstream  none"),
+            }
+        }
+        SettingsCommand::Upstream { url } => {
+            let value = (!url.eq_ignore_ascii_case("none")).then_some(url.as_str());
+            app.set_upstream_proxy(&Actor::Cli, value)?;
+            match app.upstream_proxy()? {
+                Some(upstream) => println!("Traffic now goes through {upstream}."),
+                None => println!("Traffic now goes directly to servers."),
+            }
         }
         SettingsCommand::McpSend { policy } => {
             let policy: McpSendPolicy = policy.parse().map_err(anyhow::Error::msg)?;
