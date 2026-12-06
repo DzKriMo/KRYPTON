@@ -355,6 +355,7 @@ impl Krypton {
                             MessagePart::Request => "request",
                             MessagePart::Response => "response",
                             MessagePart::OriginalRequest => "original request",
+                            MessagePart::OriginalResponse => "original response",
                         }
                     ))
                 })

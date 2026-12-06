@@ -45,6 +45,11 @@ impl ProxyRecorder {
             .as_ref()
             .map(|r| self.store.put_blob(&r.bytes))
             .transpose()?;
+        let original_response_blob = ex
+            .original_response
+            .as_ref()
+            .map(|r| self.store.put_blob(&r.bytes))
+            .transpose()?;
 
         let record = ExchangeRecord {
             id: ExchangeId::from_uuid(ex.id),
@@ -62,6 +67,9 @@ impl ProxyRecorder {
             response_blob,
             response_size: ex.response.as_ref().map(|r| r.total_len),
             response_truncated: ex.response.as_ref().is_some_and(|r| r.truncated),
+            original_response_blob,
+            original_response_size: ex.original_response.as_ref().map(|r| r.total_len),
+            rewrites: ex.rewrites,
             status_code: ex.status,
             started_at: ex.started_at,
             duration_ms: Some(u64::try_from(ex.duration.as_millis()).unwrap_or(u64::MAX)),

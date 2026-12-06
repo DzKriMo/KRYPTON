@@ -54,10 +54,14 @@ type Result<T> = std::result::Result<T, AppError>;
 pub enum MessagePart {
     /// What was sent upstream.
     Request,
+    /// What the client got.
     Response,
-    /// What the client sent, for requests edited while held. `None` for
-    /// exchanges that were not edited.
+    /// What the client sent, for requests changed before forwarding
+    /// (edited while held, rewritten by rules). `None` otherwise.
     OriginalRequest,
+    /// What the server sent, for responses changed by rules. `None`
+    /// otherwise.
+    OriginalResponse,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +233,11 @@ impl Krypton {
             MessagePart::OriginalRequest => (
                 record.original_request_blob,
                 record.original_request_size.unwrap_or(0),
+                false,
+            ),
+            MessagePart::OriginalResponse => (
+                record.original_response_blob,
+                record.original_response_size.unwrap_or(0),
                 false,
             ),
         };

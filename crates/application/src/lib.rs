@@ -10,6 +10,7 @@ mod holds;
 mod inspector;
 mod intercept;
 mod repeater;
+mod rewrite;
 mod service;
 mod sitemap;
 mod variables;
@@ -24,8 +25,11 @@ pub use holds::{HoldRules, InterceptSession};
 pub use intercept::InterceptMode;
 pub use krypton_codec as codec;
 pub use krypton_proxy::client::ClientOptions;
-pub use krypton_proxy::{HeldRequest, WebSocketRegistry};
+pub use krypton_proxy::{
+    HeldRequest, ProxyCredentials, UpstreamKind, UpstreamProxy, WebSocketRegistry,
+};
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
+pub use rewrite::{ProjectRewriter, apply_rules};
 pub use service::{
     AppError, Krypton, MessagePart, MessageView, Overview, Redaction, SENSITIVE_HEADERS,
 };

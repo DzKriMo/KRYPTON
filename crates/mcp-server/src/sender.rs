@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use krypton_application::{ClientOptions, Krypton, SendRequest, default_client_options};
+use krypton_application::{ClientOptions, Krypton, SendRequest};
 use krypton_domain::{Actor, ExchangeId, ExchangeRecord};
 use tokio::runtime::Runtime;
 
@@ -39,7 +39,7 @@ impl Sender {
 
     /// Checks the quota and waits out the minimum interval. Started lazily
     /// so read-only sessions never build a runtime or TLS settings.
-    fn admit(&mut self) -> Result<(&Runtime, &ClientOptions), String> {
+    fn admit(&mut self, app: &Krypton) -> Result<(&Runtime, &ClientOptions), String> {
         if self.sent >= MAX_SENDS_PER_SESSION {
             return Err(format!(
                 "this MCP session has used its quota of {MAX_SENDS_PER_SESSION} requests; \
@@ -61,7 +61,8 @@ impl Sender {
             );
         }
         if self.options.is_none() {
-            self.options = Some(default_client_options().map_err(|e| e.to_string())?);
+            // The project's upstream proxy applies to MCP sends too.
+            self.options = Some(app.client_options().map_err(|e| e.to_string())?);
         }
         match (&self.runtime, &self.options) {
             (Some(runtime), Some(options)) => Ok((runtime, options)),
@@ -83,7 +84,7 @@ impl Sender {
         actor: &Actor,
         request: SendRequest,
     ) -> Result<ExchangeRecord, String> {
-        let (runtime, options) = self.admit()?;
+        let (runtime, options) = self.admit(app)?;
         let result = runtime
             .block_on(app.send_request(actor, request, options))
             .map_err(|e| e.to_string());
@@ -96,7 +97,7 @@ impl Sender {
         actor: &Actor,
         id: ExchangeId,
     ) -> Result<ExchangeRecord, String> {
-        let (runtime, options) = self.admit()?;
+        let (runtime, options) = self.admit(app)?;
         let result = runtime
             .block_on(app.replay(actor, id, options))
             .map_err(|e| e.to_string());
