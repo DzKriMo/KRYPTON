@@ -272,10 +272,13 @@ export interface HoldRules {
   inScopeOnly: boolean;
   urlContains: string | null;
   methods: string[];
+  /** Also hold the responses to the requests these rules pick. */
+  responses: boolean;
 }
 
 export interface HeldRequest {
   id: number;
+  kind: "request" | "response";
   method: string;
   url: string;
   text: string;

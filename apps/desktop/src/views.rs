@@ -264,6 +264,8 @@ pub struct WebSocketView {
 #[serde(rename_all = "camelCase")]
 pub struct HeldView {
     pub id: u64,
+    /// `request` or `response`.
+    pub kind: &'static str,
     pub method: String,
     pub url: String,
     pub text: String,
@@ -278,6 +280,10 @@ impl From<&krypton_application::HeldRequest> for HeldView {
     fn from(held: &krypton_application::HeldRequest) -> Self {
         Self {
             id: held.id,
+            kind: match held.kind {
+                krypton_application::HeldKind::Request => "request",
+                krypton_application::HeldKind::Response => "response",
+            },
             method: held.method.clone(),
             url: held.url.clone(),
             text: String::from_utf8_lossy(&held.bytes).into_owned(),

@@ -104,6 +104,14 @@ export function InterceptPage() {
               />
               Only in-scope requests
             </label>
+            <label className="check" title="Hold each response to a held-worthy request too">
+              <input
+                type="checkbox"
+                checked={rules.responses}
+                onChange={(e) => setRules({ ...rules, responses: e.target.checked })}
+              />
+              Responses too
+            </label>
             <input
               placeholder="URL contains"
               value={rules.urlContains ?? ""}
@@ -129,6 +137,7 @@ export function InterceptPage() {
                 setDraft(h.text);
               }}
             >
+              {h.kind === "response" && <span className="tag include">response</span>}{" "}
               <span className="mono">{h.method}</span>{" "}
               <span className="mono url-text">{h.url}</span>
             </li>
@@ -153,6 +162,7 @@ export function InterceptPage() {
           <>
             <div className="toolbar">
               <span className="mono ellipsis grow" title={selected.url}>
+                {selected.kind === "response" ? "Response to " : ""}
                 {selected.method} {selected.url}
               </span>
               {!selected.binary && <ViewToggle inspector={inspect} onChange={setInspect} />}
