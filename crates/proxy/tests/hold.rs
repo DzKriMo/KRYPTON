@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use krypton_proxy::{
-    CaptureSink, CapturedExchange, HeldRequest, HoldController, HoldDecision, HoldPolicy, Proxy,
-    ProxyConfig,
+    CaptureSink, CapturedExchange, HeldKind, HeldRequest, HoldController, HoldDecision, HoldPolicy,
+    Proxy, ProxyConfig,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -232,5 +232,98 @@ async fn requests_the_policy_skips_pass_straight_through() {
     .await;
     assert!(response.ends_with("ok"));
     assert!(seen.recv().await.is_some());
+    assert!(proxy.holds.pending().is_empty());
+}
+
+#[tokio::test]
+async fn responses_are_held_after_their_request_and_can_be_edited() {
+    let (origin, _seen) = origin(0).await;
+    let proxy = start_proxy(Duration::from_secs(5)).await;
+    proxy.holds.set_holds_responses(true);
+    let addr = proxy.addr;
+    let client = tokio::spawn(async move {
+        send(
+            addr,
+            format!("GET http://{origin}/hold HTTP/1.1\r\nHost: x\r\n\r\n"),
+        )
+        .await
+    });
+
+    // First the request, forwarded unchanged.
+    let request = wait_for_held(&proxy.holds).await;
+    assert_eq!(request.kind, HeldKind::Request);
+    proxy
+        .holds
+        .decide(request.id, HoldDecision::Forward(request.bytes.clone()))
+        .expect("held");
+
+    // Then the response, edited.
+    let response = wait_for_held(&proxy.holds).await;
+    assert_eq!(response.kind, HeldKind::Response);
+    assert_eq!(
+        (response.method.as_str(), response.url.as_str()),
+        ("GET", format!("http://{origin}/hold").as_str())
+    );
+    assert!(response.bytes.ends_with(b"\r\n\r\nok"));
+    let edited =
+        b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nedited".to_vec();
+    proxy
+        .holds
+        .decide(response.id, HoldDecision::Forward(edited.clone()))
+        .expect("held");
+
+    assert_eq!(client.await.expect("client").as_bytes(), edited.as_slice());
+    let ex = proxy.sink.wait_for(1).await.remove(0);
+    assert_eq!(ex.response.expect("sent").bytes, edited);
+    assert!(ex.original_response.expect("kept").bytes.ends_with(b"ok"));
+}
+
+#[tokio::test]
+async fn dropped_responses_never_reach_the_client() {
+    let (origin, _seen) = origin(0).await;
+    let proxy = start_proxy(Duration::from_secs(5)).await;
+    proxy.holds.set_holds_responses(true);
+    let addr = proxy.addr;
+    let client = tokio::spawn(async move {
+        send(
+            addr,
+            format!("GET http://{origin}/hold HTTP/1.1\r\nHost: x\r\n\r\n"),
+        )
+        .await
+    });
+    let request = wait_for_held(&proxy.holds).await;
+    proxy
+        .holds
+        .decide(request.id, HoldDecision::Forward(request.bytes.clone()))
+        .expect("held");
+    let response = wait_for_held(&proxy.holds).await;
+    proxy
+        .holds
+        .decide(response.id, HoldDecision::Drop)
+        .expect("held");
+    let got = client.await.expect("client");
+    assert!(got.starts_with("HTTP/1.1 502"), "{got}");
+    assert!(got.contains("the response was dropped in KRYPTON"));
+    assert!(!got.ends_with("ok"));
+}
+
+#[tokio::test]
+async fn responses_are_not_held_unless_asked() {
+    let (origin, _seen) = origin(0).await;
+    let proxy = start_proxy(Duration::from_secs(5)).await;
+    let addr = proxy.addr;
+    let client = tokio::spawn(async move {
+        send(
+            addr,
+            format!("GET http://{origin}/hold HTTP/1.1\r\nHost: x\r\n\r\n"),
+        )
+        .await
+    });
+    let request = wait_for_held(&proxy.holds).await;
+    proxy
+        .holds
+        .decide(request.id, HoldDecision::Forward(request.bytes.clone()))
+        .expect("held");
+    assert!(client.await.expect("client").ends_with("ok"));
     assert!(proxy.holds.pending().is_empty());
 }

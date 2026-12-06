@@ -40,7 +40,8 @@ use tracing::{debug, info, warn};
 
 pub use capture::{CaptureSink, CapturedExchange, CapturedMessage, CapturedWsMessage, WsDirection};
 pub use hold::{
-    DEFAULT_HOLD_TIMEOUT, HeldRequest, HoldController, HoldDecision, HoldPolicy, MAX_HOLD_BYTES,
+    DEFAULT_HOLD_TIMEOUT, HeldKind, HeldRequest, HoldController, HoldDecision, HoldPolicy,
+    MAX_HOLD_BYTES,
 };
 pub use krypton_tls::Interceptor;
 pub use rewrite::{MAX_REWRITE_BYTES, RewriteDirection, Rewriter, Rewritten, Wants};

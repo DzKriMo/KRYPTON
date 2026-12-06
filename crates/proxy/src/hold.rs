@@ -1,5 +1,6 @@
-//! Holding requests so a person can edit, forward or drop them. See
-//! `docs/decisions/0005-intercept-and-edit.md`.
+//! Holding requests, and optionally responses, so a person can edit,
+//! forward or drop them. See `docs/decisions/0005-intercept-and-edit.md`
+//! and `docs/decisions/0012-intercepting-responses.md`.
 //!
 //! The proxy asks the [`HoldController`] whether to hold each request and,
 //! if so, waits for a decision. Whoever drives the controller (the desktop
@@ -23,13 +24,22 @@ pub trait HoldPolicy: Send + Sync + 'static {
     fn should_hold(&self, method: &str, url: &str) -> bool;
 }
 
-/// A request waiting for a decision.
+/// Whether a held message is on its way to the server or to the client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldKind {
+    Request,
+    Response,
+}
+
+/// A message waiting for a decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldRequest {
     pub id: u64,
+    pub kind: HeldKind,
+    /// The request's method and URL, for responses too.
     pub method: String,
     pub url: String,
-    /// The exact bytes that will be sent upstream if forwarded unchanged.
+    /// The exact bytes that will be sent on if forwarded unchanged.
     pub bytes: Vec<u8>,
     pub held_at: OffsetDateTime,
 }
@@ -56,6 +66,8 @@ struct Pending {
 
 struct Inner {
     enabled: AtomicBool,
+    /// Also hold responses to requests the policy picks.
+    responses: AtomicBool,
     policy: Arc<dyn HoldPolicy>,
     timeout: Duration,
     next_id: AtomicU64,
@@ -74,6 +86,7 @@ impl HoldController {
         Self {
             inner: Arc::new(Inner {
                 enabled: AtomicBool::new(false),
+                responses: AtomicBool::new(false),
                 policy,
                 timeout,
                 next_id: AtomicU64::new(1),
@@ -103,7 +116,16 @@ impl HoldController {
         }
     }
 
-    /// Requests waiting for a decision, oldest first.
+    pub fn holds_responses(&self) -> bool {
+        self.inner.responses.load(Ordering::SeqCst)
+    }
+
+    /// Whether responses to held-worthy requests are held too.
+    pub fn set_holds_responses(&self, responses: bool) {
+        self.inner.responses.store(responses, Ordering::SeqCst);
+    }
+
+    /// Messages waiting for a decision, oldest first.
     pub fn pending(&self) -> Vec<HeldRequest> {
         self.pending_map()
             .values()
@@ -129,8 +151,29 @@ impl HoldController {
         self.is_enabled() && self.inner.policy.should_hold(method, url)
     }
 
+    pub(crate) fn wants_response(&self, method: &str, url: &str) -> bool {
+        self.holds_responses() && self.wants(method, url)
+    }
+
     /// Holds a request until someone decides or the timeout passes.
     pub(crate) async fn hold(&self, method: &str, url: &str, bytes: Vec<u8>) -> Released {
+        self.hold_message(HeldKind::Request, method, url, bytes)
+            .await
+    }
+
+    /// Holds a response, which a person can edit like a request.
+    pub(crate) async fn hold_response(&self, method: &str, url: &str, bytes: Vec<u8>) -> Released {
+        self.hold_message(HeldKind::Response, method, url, bytes)
+            .await
+    }
+
+    async fn hold_message(
+        &self,
+        kind: HeldKind,
+        method: &str,
+        url: &str,
+        bytes: Vec<u8>,
+    ) -> Released {
         let id = self.inner.next_id.fetch_add(1, Ordering::SeqCst);
         let (reply, decision) = oneshot::channel();
         self.pending_map().insert(
@@ -138,6 +181,7 @@ impl HoldController {
             Pending {
                 request: HeldRequest {
                     id,
+                    kind,
                     method: method.to_string(),
                     url: url.to_string(),
                     bytes,

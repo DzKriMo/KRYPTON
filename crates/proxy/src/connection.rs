@@ -26,7 +26,9 @@ use crate::io::{read_head, relay_body, send_error, timed};
 use crate::origin::{
     ConnectAddr, Origin, connect_tls, parse_authority, rewrite_target, split_absolute,
 };
-use crate::rewrite::{CappedBuffer, MAX_REWRITE_BYTES, RewriteDirection, Wants, rewrite_message};
+use crate::rewrite::{
+    CappedBuffer, MAX_REWRITE_BYTES, RewriteDirection, Wants, dechunk, rewrite_message, with_length,
+};
 use crate::stream::{BoxStream, Prefixed};
 use crate::{Context, Intercept};
 use crate::{auth, h2relay, ws};
@@ -457,51 +459,99 @@ async fn prepare_request(
     Ok(Some((outgoing, method)))
 }
 
-/// Reads a response body in full and applies the rules, then sends the
-/// result. Used only when rules need to see the body.
-async fn rewrite_response(
+/// A response that is read in full before the client gets it, so rules
+/// can change its body or a person can edit it.
+struct BufferedResponse<'a> {
+    head: &'a [u8],
+    framing: Framing,
+    url: &'a str,
+    /// The request's method, shown with a held response.
+    method: &'a str,
+    rewrite: Wants,
+    hold: Option<&'a HoldController>,
+}
+
+/// Reads a response body in full, applies rules and holds it as asked,
+/// then sends the result to the client.
+async fn buffered_response(
     upstream: &mut Conn,
     client: &mut Conn,
-    response_head: &[u8],
-    framing: Framing,
-    url: &str,
+    job: BufferedResponse<'_>,
     recording: &mut Recording,
     context: &Context,
 ) -> Result<(), Failure> {
-    let Some(rewriter) = context.rewriter.as_deref() else {
-        return Err(Failure::reply(502, "no rewriter is configured"));
-    };
     let mut buffer = CappedBuffer::new(MAX_REWRITE_BYTES);
+    recording.response.push(job.head);
     relay_body(
         upstream,
         &mut buffer,
-        framing,
+        job.framing,
         &mut recording.response,
         context.config.idle_timeout,
     )
     .await
-    .map_err(|e| Failure::reply(502, format!("could not rewrite the response: {e}")))?;
-    let mut message = response_head.to_vec();
-    message.extend_from_slice(&buffer.bytes);
-    let (rewritten, notes) = rewrite_message(
-        rewriter,
-        RewriteDirection::Response,
-        url,
-        &message,
-        Wants::HeadAndBody,
-        framing == Framing::Chunked,
-    );
-    recording.rewrites.extend(notes);
-    if rewritten != message {
+    .map_err(|e| Failure::reply(502, format!("could not read the whole response: {e}")))?;
+    let mut received = job.head.to_vec();
+    received.extend_from_slice(&buffer.bytes);
+
+    // Joined chunks are easier to read, edit and rewrite.
+    let mut message = match job.framing {
+        Framing::Chunked => match dechunk(&buffer.bytes) {
+            Some(body) => {
+                let mut joined = with_length(job.head, body.len());
+                joined.extend_from_slice(&body);
+                joined
+            }
+            None => received.clone(),
+        },
+        _ => received.clone(),
+    };
+    if let (Some(rewriter), true) = (context.rewriter.as_deref(), job.rewrite != Wants::Nothing) {
+        let (rewritten, notes) = rewrite_message(
+            rewriter,
+            RewriteDirection::Response,
+            job.url,
+            &message,
+            job.rewrite,
+            false,
+        );
+        message = rewritten;
+        recording.rewrites.extend(notes);
+    }
+    if let Some(holds) = job.hold {
+        message = match holds.hold_response(job.method, job.url, message).await {
+            Released::Forward(bytes) => bytes,
+            Released::Dropped => {
+                return Err(Failure::reply(502, "the response was dropped in KRYPTON"));
+            }
+            Released::TimedOut => {
+                return Err(Failure::reply(
+                    502,
+                    "the response was held without a decision for too long, so it was dropped",
+                ));
+            }
+        };
+    }
+    if message != received {
         let mut sent = Capture::new(context.config.max_capture_bytes);
-        sent.push(&rewritten);
+        sent.push(&message);
         recording.original_response = Some(std::mem::replace(&mut recording.response, sent));
     }
     client
         .get_mut()
-        .write_all(&rewritten)
+        .write_all(&message)
         .await
         .map_err(|e| Failure::closed(format!("relaying response failed: {e}")))
+}
+
+/// Whether a response can be read in full: framed by length or chunks and
+/// at most 8 MiB.
+fn bufferable(framing: Framing) -> bool {
+    match framing {
+        Framing::UntilClose => false,
+        Framing::Length(n) => n <= MAX_REWRITE_BYTES as u64,
+        Framing::None | Framing::Chunked => true,
+    }
 }
 
 /// Whether the rules can see this response's body: it must be framed by
@@ -612,15 +662,40 @@ async fn exchange(
             .map(|r| (r, r.wants(RewriteDirection::Response, &destination.url)))
             .filter(|(_, wants)| *wants != Wants::Nothing);
 
+        let hold = context
+            .holds
+            .as_ref()
+            .filter(|h| final_response && h.wants_response(&head.method, &destination.url));
+        if hold.is_some() && !bufferable(framing) {
+            debug!(url = %destination.url, "response cannot be held: no length or too large");
+        }
+        let body_rules = matches!(rewrite, Some((_, Wants::HeadAndBody)));
+        let rewrite_body = body_rules && body_rewritable(&parsed, framing).is_ok();
+        let hold = hold.filter(|_| bufferable(framing));
+
         match rewrite {
-            Some((_, Wants::HeadAndBody)) if body_rewritable(&parsed, framing).is_ok() => {
-                recording.response.push(&response_head);
-                rewrite_response(
+            _ if rewrite_body || hold.is_some() => {
+                let rewrite_wants = match rewrite {
+                    None => Wants::Nothing,
+                    Some((_, Wants::HeadAndBody)) if !rewrite_body => {
+                        if let Err(note) = body_rewritable(&parsed, framing) {
+                            recording.rewrites.push(note.to_string());
+                        }
+                        Wants::Head
+                    }
+                    Some((_, wants)) => wants,
+                };
+                buffered_response(
                     &mut upstream,
                     client,
-                    &response_head,
-                    framing,
-                    &destination.url,
+                    BufferedResponse {
+                        head: &response_head,
+                        framing,
+                        url: &destination.url,
+                        method: &head.method,
+                        rewrite: rewrite_wants,
+                        hold,
+                    },
                     recording,
                     context,
                 )
