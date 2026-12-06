@@ -36,6 +36,8 @@ fn captured(url: &str, host: &str) -> CapturedExchange {
                 .as_bytes(),
         ),
         original_request: None,
+        original_response: None,
+        rewrites: Vec::new(),
         response: Some(message(
             b"HTTP/1.1 200 OK\r\nSet-Cookie: session=secret\r\nContent-Length: 2\r\n\r\nok",
         )),

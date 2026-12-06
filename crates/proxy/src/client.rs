@@ -19,6 +19,7 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use crate::capture::{Capture, CapturedMessage};
 use crate::io::{read_head, relay_body};
 use crate::origin::{Origin, parse_authority, rewrite_target, split_absolute};
+use crate::upstream::UpstreamProxy;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum PrepareError {
@@ -45,6 +46,8 @@ pub struct ClientOptions {
     /// TLS settings for https targets, normally verifying against the
     /// Mozilla roots.
     pub tls: Arc<ClientConfig>,
+    /// Another proxy to send through, if any.
+    pub upstream: Option<UpstreamProxy>,
 }
 
 impl ClientOptions {
@@ -55,6 +58,7 @@ impl ClientOptions {
             max_head_bytes: 64 * 1024,
             max_capture_bytes: 10 * 1024 * 1024,
             tls,
+            upstream: None,
         }
     }
 }
@@ -212,7 +216,7 @@ impl Prepared {
     ) -> Result<u16, (Option<u16>, String)> {
         let stream = self
             .origin
-            .connect(options.connect_timeout)
+            .connect(options.connect_timeout, options.upstream.as_ref())
             .await
             .map_err(|e| (None, e.message))?;
         let mut upstream = BufReader::new(stream);

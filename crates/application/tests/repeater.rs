@@ -163,6 +163,8 @@ async fn replays_send_the_stored_bytes_and_link_back() {
             truncated: false,
         },
         original_request: None,
+        original_response: None,
+        rewrites: Vec::new(),
         response: None,
         status: None,
         error: None,

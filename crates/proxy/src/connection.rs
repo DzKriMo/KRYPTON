@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use krypton_http_model::{
-    Framing, RequestHead, is_websocket_upgrade, parse_request_head, parse_response_head,
-    remove_header,
+    Framing, RequestHead, ResponseHead, is_websocket_upgrade, parse_request_head,
+    parse_response_head, remove_header,
 };
 use krypton_tls::rustls::pki_types::ServerName;
 use krypton_tls::rustls::server::Acceptor;
@@ -26,9 +26,10 @@ use crate::io::{read_head, relay_body, send_error, timed};
 use crate::origin::{
     ConnectAddr, Origin, connect_tls, parse_authority, rewrite_target, split_absolute,
 };
+use crate::rewrite::{CappedBuffer, MAX_REWRITE_BYTES, RewriteDirection, Wants, rewrite_message};
 use crate::stream::{BoxStream, Prefixed};
 use crate::{Context, Intercept};
-use crate::{h2relay, ws};
+use crate::{auth, h2relay, ws};
 
 type Conn = BufReader<BoxStream>;
 
@@ -71,6 +72,27 @@ async fn session(mut client: Conn, mode: Mode, context: &Arc<Context>) {
                 let _ = send_error(client.get_mut(), 400, &e.to_string()).await;
                 return;
             }
+        };
+
+        // Requests to the listener itself must carry the listener's
+        // credentials when it has them. Requests inside a tunnel were
+        // already authorized by its CONNECT.
+        let (head, head_bytes) = match (&mode, &config.auth) {
+            (Mode::Proxy, Some(credentials)) => {
+                if !auth::authorized(&head, credentials) {
+                    let _ = auth::send_required(client.get_mut()).await;
+                    return;
+                }
+                // The credentials are for KRYPTON, not for the server, and
+                // are not kept in history.
+                match remove_header(&head_bytes, "proxy-authorization")
+                    .and_then(|stripped| Some((parse_request_head(&stripped).ok()??, stripped)))
+                {
+                    Some(stripped) => stripped,
+                    None => (head, head_bytes),
+                }
+            }
+            _ => (head, head_bytes),
         };
 
         if head.method.eq_ignore_ascii_case("CONNECT") {
@@ -221,6 +243,8 @@ async fn forward(
         request,
         original,
         response,
+        original_response,
+        rewrites,
         status,
     } = recording;
 
@@ -249,6 +273,8 @@ async fn forward(
             request: request.finish(),
             original_request: original.map(Capture::finish),
             response: (!response.is_empty()).then(|| response.finish()),
+            original_response: original_response.map(Capture::finish),
+            rewrites,
             status,
             error,
             tunnel: false,
@@ -288,9 +314,13 @@ fn upstream_head(
 struct Recording {
     /// What was sent upstream.
     request: Capture,
-    /// What the client sent, when a person edited it before forwarding.
+    /// What the client sent, when it was changed before forwarding.
     original: Option<Capture>,
+    /// What the client got.
     response: Capture,
+    /// What the server sent, when rules changed the response.
+    original_response: Option<Capture>,
+    rewrites: Vec<String>,
     status: Option<u16>,
 }
 
@@ -300,22 +330,24 @@ impl Recording {
             request: Capture::new(limit),
             original: None,
             response: Capture::new(limit),
+            original_response: None,
+            rewrites: Vec::new(),
             status: None,
         }
     }
 }
 
-/// Reads the rest of a request into memory, holds it, and returns the
-/// bytes to send upstream and the method to read the response with.
-async fn hold_request(
+/// Reads the rest of a request into memory. Returns the bytes to send
+/// upstream (target in origin form) and whether the proxy itself changed
+/// anything besides the target.
+async fn read_request(
     client: &mut Conn,
     head: &RequestHead,
     head_bytes: &[u8],
     destination: &Destination,
     recording: &mut Recording,
-    holds: &HoldController,
     context: &Context,
-) -> Result<(Vec<u8>, String), Failure> {
+) -> Result<(Vec<u8>, bool), Failure> {
     let framing = head
         .framing()
         .map_err(|e| Failure::reply(400, e.to_string()))?;
@@ -331,39 +363,162 @@ async fn hold_request(
     .map_err(|e| Failure::reply(400, format!("reading the request body failed: {e}")))?;
     let (mut outgoing, changed_by_proxy) = upstream_head(head, head_bytes, destination);
     outgoing.extend_from_slice(&body);
+    Ok((outgoing, changed_by_proxy))
+}
 
+/// Holds a request for a person. Returns what to send, or the failure to
+/// answer the client with.
+async fn hold_request(
+    outgoing: Vec<u8>,
+    method: &str,
+    destination: &Destination,
+    holds: &HoldController,
+) -> Result<Vec<u8>, Failure> {
     if outgoing.len() > MAX_HOLD_BYTES {
         debug!(
             url = %destination.url,
             "request is too large to hold, forwarding unchanged"
         );
-        return Ok((outgoing, head.method.clone()));
+        return Ok(outgoing);
     }
-
-    match holds
-        .hold(&head.method, &destination.url, outgoing.clone())
-        .await
-    {
-        Released::Forward(bytes) => {
-            if bytes != outgoing || changed_by_proxy {
-                let mut sent = Capture::new(context.config.max_capture_bytes);
-                sent.push(&bytes);
-                recording.original = Some(std::mem::replace(&mut recording.request, sent));
-            }
-            // An edit may change the method, which decides how to read the
-            // response (HEAD has no body).
-            let method = parse_request_head(&bytes)
-                .ok()
-                .flatten()
-                .map(|h| h.method)
-                .unwrap_or_else(|| head.method.clone());
-            Ok((bytes, method))
-        }
+    match holds.hold(method, &destination.url, outgoing).await {
+        Released::Forward(bytes) => Ok(bytes),
         Released::Dropped => Err(Failure::reply(403, "the request was dropped in KRYPTON")),
         Released::TimedOut => Err(Failure::reply(
             403,
             "the request was held without a decision for too long, so it was dropped",
         )),
+    }
+}
+
+/// Reads, rewrites and holds a request as configured. Returns the bytes to
+/// send and the method to read the response with, or `None` when the
+/// request can be streamed as it arrives.
+async fn prepare_request(
+    client: &mut Conn,
+    head: &RequestHead,
+    head_bytes: &[u8],
+    destination: &Destination,
+    recording: &mut Recording,
+    context: &Context,
+) -> Result<Option<(Vec<u8>, String)>, Failure> {
+    let rewrite = context
+        .rewriter
+        .as_ref()
+        .map(|r| (r, r.wants(RewriteDirection::Request, &destination.url)))
+        .filter(|(_, wants)| *wants != Wants::Nothing);
+    let holds = context
+        .holds
+        .as_ref()
+        .filter(|h| h.wants(&head.method, &destination.url));
+    if rewrite.is_none() && holds.is_none() {
+        return Ok(None);
+    }
+
+    let (mut outgoing, mut changed) =
+        read_request(client, head, head_bytes, destination, recording, context).await?;
+    if let Some((rewriter, wants)) = rewrite {
+        if outgoing.len() > MAX_REWRITE_BYTES {
+            recording
+                .rewrites
+                .push("rules skipped: the request is larger than 8 MiB".into());
+        } else {
+            let chunked = matches!(head.framing(), Ok(Framing::Chunked));
+            let (rewritten, notes) = rewrite_message(
+                rewriter.as_ref(),
+                RewriteDirection::Request,
+                &destination.url,
+                &outgoing,
+                wants,
+                chunked,
+            );
+            changed |= rewritten != outgoing;
+            outgoing = rewritten;
+            recording.rewrites.extend(notes);
+        }
+    }
+    if let Some(holds) = holds {
+        let before = outgoing.clone();
+        outgoing = hold_request(outgoing, &head.method, destination, holds).await?;
+        changed |= outgoing != before;
+    }
+    if changed {
+        let mut sent = Capture::new(context.config.max_capture_bytes);
+        sent.push(&outgoing);
+        recording.original = Some(std::mem::replace(&mut recording.request, sent));
+    }
+    // A rewrite or an edit may change the method, which decides how to
+    // read the response (HEAD has no body).
+    let method = parse_request_head(&outgoing)
+        .ok()
+        .flatten()
+        .map(|h| h.method)
+        .unwrap_or_else(|| head.method.clone());
+    Ok(Some((outgoing, method)))
+}
+
+/// Reads a response body in full and applies the rules, then sends the
+/// result. Used only when rules need to see the body.
+async fn rewrite_response(
+    upstream: &mut Conn,
+    client: &mut Conn,
+    response_head: &[u8],
+    framing: Framing,
+    url: &str,
+    recording: &mut Recording,
+    context: &Context,
+) -> Result<(), Failure> {
+    let Some(rewriter) = context.rewriter.as_deref() else {
+        return Err(Failure::reply(502, "no rewriter is configured"));
+    };
+    let mut buffer = CappedBuffer::new(MAX_REWRITE_BYTES);
+    relay_body(
+        upstream,
+        &mut buffer,
+        framing,
+        &mut recording.response,
+        context.config.idle_timeout,
+    )
+    .await
+    .map_err(|e| Failure::reply(502, format!("could not rewrite the response: {e}")))?;
+    let mut message = response_head.to_vec();
+    message.extend_from_slice(&buffer.bytes);
+    let (rewritten, notes) = rewrite_message(
+        rewriter,
+        RewriteDirection::Response,
+        url,
+        &message,
+        Wants::HeadAndBody,
+        framing == Framing::Chunked,
+    );
+    recording.rewrites.extend(notes);
+    if rewritten != message {
+        let mut sent = Capture::new(context.config.max_capture_bytes);
+        sent.push(&rewritten);
+        recording.original_response = Some(std::mem::replace(&mut recording.response, sent));
+    }
+    client
+        .get_mut()
+        .write_all(&rewritten)
+        .await
+        .map_err(|e| Failure::closed(format!("relaying response failed: {e}")))
+}
+
+/// Whether the rules can see this response's body: it must be framed by
+/// length or chunks, small enough, and not compressed.
+fn body_rewritable(parsed: &ResponseHead, framing: Framing) -> Result<(), &'static str> {
+    let encoded = parsed.header("content-encoding").is_some_and(|v| {
+        !String::from_utf8_lossy(v)
+            .trim()
+            .eq_ignore_ascii_case("identity")
+    });
+    match framing {
+        _ if encoded => Err("body rules skipped: the response is compressed"),
+        Framing::UntilClose => Err("body rules skipped: the response has no length"),
+        Framing::Length(n) if n > MAX_REWRITE_BYTES as u64 => {
+            Err("body rules skipped: the response is larger than 8 MiB")
+        }
+        _ => Ok(()),
     }
 }
 
@@ -380,41 +535,23 @@ async fn exchange(
         .framing()
         .map_err(|e| Failure::reply(400, e.to_string()))?;
 
-    // A held request is read in full and replaced by whatever the person
-    // decided to send.
-    let held = match context
-        .holds
-        .as_ref()
-        .filter(|h| h.wants(&head.method, &destination.url))
-    {
-        Some(holds) => Some(
-            hold_request(
-                client,
-                head,
-                head_bytes,
-                destination,
-                recording,
-                holds,
-                context,
-            )
-            .await?,
-        ),
-        None => None,
-    };
-    let method = held
+    // A request that rules rewrite or that is held is read in full first.
+    let prepared =
+        prepare_request(client, head, head_bytes, destination, recording, context).await?;
+    let method = prepared
         .as_ref()
         .map_or(head.method.as_str(), |(_, m)| m.as_str());
 
     let stream = destination
         .origin
-        .connect(config.connect_timeout)
+        .connect(config.connect_timeout, config.upstream.as_ref())
         .await
         .map_err(|e| Failure::reply(e.status, e.message))?;
     let mut upstream = BufReader::new(stream);
 
     let upstream_error =
         |e: std::io::Error| Failure::reply(502, format!("forwarding request failed: {e}"));
-    match &held {
+    match &prepared {
         Some((bytes, _)) => upstream
             .get_mut()
             .write_all(bytes)
@@ -456,36 +593,83 @@ async fn exchange(
             .map_err(|e| Failure::reply(502, format!("bad response from upstream: {e}")))?
             .ok_or_else(|| Failure::reply(502, "incomplete response head from upstream"))?;
 
-        recording.response.push(&response_head);
         recording.status = Some(parsed.status);
         let client_gone =
             |e: std::io::Error| Failure::closed(format!("relaying response failed: {e}"));
-        client
-            .get_mut()
-            .write_all(&response_head)
-            .await
-            .map_err(client_gone)?;
 
-        if parsed.status == 101 {
-            client.get_mut().flush().await.map_err(client_gone)?;
-            return Ok(Done::Upgraded { upstream });
-        }
-        if parsed.is_informational() {
-            continue;
-        }
+        let final_response = parsed.status != 101 && !parsed.is_informational();
+        let framing = if final_response {
+            parsed
+                .framing(method)
+                .map_err(|e| Failure::closed(format!("bad response framing: {e}")))?
+        } else {
+            Framing::None
+        };
+        let rewrite = context
+            .rewriter
+            .as_ref()
+            .filter(|_| final_response)
+            .map(|r| (r, r.wants(RewriteDirection::Response, &destination.url)))
+            .filter(|(_, wants)| *wants != Wants::Nothing);
 
-        let framing = parsed
-            .framing(method)
-            .map_err(|e| Failure::closed(format!("bad response framing: {e}")))?;
-        relay_body(
-            &mut upstream,
-            client.get_mut(),
-            framing,
-            &mut recording.response,
-            config.idle_timeout,
-        )
-        .await
-        .map_err(client_gone)?;
+        match rewrite {
+            Some((_, Wants::HeadAndBody)) if body_rewritable(&parsed, framing).is_ok() => {
+                recording.response.push(&response_head);
+                rewrite_response(
+                    &mut upstream,
+                    client,
+                    &response_head,
+                    framing,
+                    &destination.url,
+                    recording,
+                    context,
+                )
+                .await?;
+            }
+            Some((rewriter, wants)) => {
+                // Head rules only; the body streams as it arrives.
+                if let Err(note) = body_rewritable(&parsed, framing)
+                    && wants == Wants::HeadAndBody
+                {
+                    recording.rewrites.push(note.to_string());
+                }
+                let result = rewriter.rewrite(
+                    RewriteDirection::Response,
+                    &destination.url,
+                    &response_head,
+                    None,
+                );
+                recording.rewrites.extend(result.applied);
+                recording.response.push(&result.head);
+                if result.head != response_head {
+                    let mut received = Capture::new(config.max_capture_bytes);
+                    received.push(&response_head);
+                    recording.original_response = Some(received);
+                }
+                client
+                    .get_mut()
+                    .write_all(&result.head)
+                    .await
+                    .map_err(client_gone)?;
+                relay_streamed(&mut upstream, client, framing, recording, config).await?;
+            }
+            None => {
+                recording.response.push(&response_head);
+                client
+                    .get_mut()
+                    .write_all(&response_head)
+                    .await
+                    .map_err(client_gone)?;
+                if parsed.status == 101 {
+                    client.get_mut().flush().await.map_err(client_gone)?;
+                    return Ok(Done::Upgraded { upstream });
+                }
+                if parsed.is_informational() {
+                    continue;
+                }
+                relay_streamed(&mut upstream, client, framing, recording, config).await?;
+            }
+        }
         client.get_mut().flush().await.map_err(client_gone)?;
 
         return Ok(Done::Complete {
@@ -494,6 +678,32 @@ async fn exchange(
                 && framing != Framing::UntilClose,
         });
     }
+}
+
+/// Relays a response body to the client as it arrives, recording it, and
+/// keeping the original response's recording in step when one exists.
+async fn relay_streamed(
+    upstream: &mut Conn,
+    client: &mut Conn,
+    framing: Framing,
+    recording: &mut Recording,
+    config: &crate::ProxyConfig,
+) -> Result<(), Failure> {
+    let mut body = Capture::new(config.max_capture_bytes);
+    relay_body(
+        upstream,
+        client.get_mut(),
+        framing,
+        &mut body,
+        config.idle_timeout,
+    )
+    .await
+    .map_err(|e| Failure::closed(format!("relaying response failed: {e}")))?;
+    recording.response.append(&body);
+    if let Some(original) = &mut recording.original_response {
+        original.append(&body);
+    }
+    Ok(())
 }
 
 /// Handles CONNECT: intercepts the tunnel if interception is configured
@@ -553,6 +763,8 @@ impl Tunnel {
                 request: request.finish(),
                 original_request: None,
                 response: None,
+                original_response: None,
+                rewrites: Vec::new(),
                 status,
                 error,
                 tunnel: true,
@@ -564,7 +776,8 @@ impl Tunnel {
 
 async fn blind_tunnel(mut client: Conn, tunnel: Tunnel, addr: ConnectAddr, context: &Context) {
     let (host, port) = (&tunnel.host, tunnel.port);
-    let connected = match timed(context.config.connect_timeout, addr.connect()).await {
+    let upstream = context.config.upstream.as_ref();
+    let connected = match timed(context.config.connect_timeout, addr.connect(upstream)).await {
         Ok(stream) => Ok(stream),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
             Err((504, format!("timed out connecting to {host}:{port}")))
@@ -671,7 +884,10 @@ async fn intercept_tunnel(
         }
     };
 
-    let holding = context.holds.as_ref().is_some_and(|h| h.is_enabled());
+    // Holding and match-and-replace work on HTTP/1.1 messages, so while
+    // either is on, connections stay on HTTP/1.1.
+    let holding = context.holds.as_ref().is_some_and(|h| h.is_enabled())
+        || context.rewriter.as_ref().is_some_and(|r| r.active());
     let mut h2_upstream = None;
     if offers_h2 && !holding {
         let connected = connect_tls(
@@ -679,6 +895,7 @@ async fn intercept_tunnel(
             server_name.clone(),
             intercept.interceptor.upstream_config_h2(),
             context.config.connect_timeout,
+            context.config.upstream.as_ref(),
         )
         .await;
         match connected {

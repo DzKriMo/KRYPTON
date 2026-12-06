@@ -34,6 +34,12 @@ pub struct CapturedExchange {
     /// before it was forwarded.
     pub original_request: Option<CapturedMessage>,
     pub response: Option<CapturedMessage>,
+    /// What the server sent, when match-and-replace rules changed the
+    /// response before the client got it.
+    pub original_response: Option<CapturedMessage>,
+    /// Match-and-replace rules that changed this exchange, and notes about
+    /// rules that could not apply.
+    pub rewrites: Vec<String>,
     pub status: Option<u16>,
     /// Set when the exchange did not complete normally.
     pub error: Option<String>,
@@ -102,6 +108,14 @@ impl Capture {
         self.total += data.len() as u64;
         let room = self.limit.saturating_sub(self.bytes.len());
         self.bytes.extend_from_slice(&data[..data.len().min(room)]);
+    }
+
+    /// Adds what `other` saw, counting the bytes it did not keep.
+    pub fn append(&mut self, other: &Capture) {
+        let room = self.limit.saturating_sub(self.bytes.len());
+        self.bytes
+            .extend_from_slice(&other.bytes[..other.bytes.len().min(room)]);
+        self.total += other.total;
     }
 
     pub fn is_empty(&self) -> bool {

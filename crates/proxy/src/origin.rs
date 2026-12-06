@@ -13,6 +13,7 @@ use url::{Host, Url};
 
 use crate::io::timed;
 use crate::stream::BoxStream;
+use crate::upstream::UpstreamProxy;
 
 pub(crate) enum ConnectAddr {
     Name(String, u16),
@@ -20,10 +21,17 @@ pub(crate) enum ConnectAddr {
 }
 
 impl ConnectAddr {
-    pub async fn connect(&self) -> std::io::Result<TcpStream> {
-        match self {
-            ConnectAddr::Name(name, port) => TcpStream::connect((name.as_str(), *port)).await,
-            ConnectAddr::Ip(addr) => TcpStream::connect(addr).await,
+    /// Opens a TCP connection, directly or through `upstream`.
+    pub async fn connect(&self, upstream: Option<&UpstreamProxy>) -> std::io::Result<TcpStream> {
+        match (upstream, self) {
+            (None, ConnectAddr::Name(name, port)) => {
+                TcpStream::connect((name.as_str(), *port)).await
+            }
+            (None, ConnectAddr::Ip(addr)) => TcpStream::connect(addr).await,
+            (Some(proxy), ConnectAddr::Name(name, port)) => proxy.connect(name, *port).await,
+            (Some(proxy), ConnectAddr::Ip(addr)) => {
+                proxy.connect(&addr.ip().to_string(), addr.port()).await
+            }
         }
     }
 }
@@ -46,9 +54,13 @@ pub(crate) struct Origin {
 }
 
 impl Origin {
-    pub async fn connect(&self, timeout: Duration) -> Result<BoxStream, ConnectError> {
+    pub async fn connect(
+        &self,
+        timeout: Duration,
+        upstream: Option<&UpstreamProxy>,
+    ) -> Result<BoxStream, ConnectError> {
         let (host, port) = (&self.host, self.port);
-        let tcp = match timed(timeout, self.addr.connect()).await {
+        let tcp = match timed(timeout, self.addr.connect(upstream)).await {
             Ok(tcp) => tcp,
             Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
                 return Err(ConnectError {
@@ -84,8 +96,9 @@ pub(crate) async fn connect_tls(
     name: ServerName<'static>,
     config: Arc<ClientConfig>,
     timeout: Duration,
+    upstream: Option<&UpstreamProxy>,
 ) -> std::io::Result<tokio_rustls::client::TlsStream<TcpStream>> {
-    let tcp = timed(timeout, addr.connect()).await?;
+    let tcp = timed(timeout, addr.connect(upstream)).await?;
     timed(timeout, TlsConnector::from(config).connect(name, tcp)).await
 }
 

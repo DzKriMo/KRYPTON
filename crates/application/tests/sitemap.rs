@@ -30,6 +30,8 @@ fn capture(app: &Krypton, method: &str, url: &str, request: &[u8], status: u16) 
         protocol: "HTTP/1.1".into(),
         request: message(request),
         original_request: None,
+        original_response: None,
+        rewrites: Vec::new(),
         response: Some(message(
             b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 0\r\n\r\n",
         )),

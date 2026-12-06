@@ -16,6 +16,7 @@
 //! The proxy never decides scope. It captures everything it is sent and
 //! leaves classification to whoever implements [`CaptureSink`].
 
+mod auth;
 mod capture;
 pub mod client;
 mod connection;
@@ -23,7 +24,9 @@ mod h2relay;
 mod hold;
 mod io;
 mod origin;
+mod rewrite;
 mod stream;
+mod upstream;
 mod ws;
 
 use std::future::Future;
@@ -40,6 +43,8 @@ pub use hold::{
     DEFAULT_HOLD_TIMEOUT, HeldRequest, HoldController, HoldDecision, HoldPolicy, MAX_HOLD_BYTES,
 };
 pub use krypton_tls::Interceptor;
+pub use rewrite::{MAX_REWRITE_BYTES, RewriteDirection, Rewriter, Rewritten, Wants};
+pub use upstream::{UpstreamKind, UpstreamProxy};
 pub use ws::{MAX_RECORDED_PAYLOAD, WebSocketRegistry};
 
 /// Decides which CONNECT tunnels are intercepted. Hosts it rejects get a
@@ -62,6 +67,41 @@ pub struct ProxyConfig {
     pub idle_timeout: Duration,
     /// How long shutdown waits for open connections to finish.
     pub shutdown_grace: Duration,
+    /// Another proxy that every upstream connection goes through.
+    pub upstream: Option<UpstreamProxy>,
+    /// Username and password clients must send in `Proxy-Authorization`.
+    pub auth: Option<ProxyCredentials>,
+}
+
+/// Credentials for the proxy listener (Basic authentication).
+#[derive(Clone, PartialEq, Eq)]
+pub struct ProxyCredentials {
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for ProxyCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ProxyCredentials({}, password hidden)", self.username)
+    }
+}
+
+impl std::str::FromStr for ProxyCredentials {
+    type Err = String;
+
+    /// Parses `user:password`.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let (username, password) = s
+            .split_once(':')
+            .ok_or_else(|| "proxy credentials look like user:password".to_string())?;
+        if username.is_empty() || password.is_empty() {
+            return Err("both a username and a password are needed".into());
+        }
+        Ok(Self {
+            username: username.to_string(),
+            password: password.to_string(),
+        })
+    }
 }
 
 impl Default for ProxyConfig {
@@ -73,6 +113,8 @@ impl Default for ProxyConfig {
             connect_timeout: Duration::from_secs(10),
             idle_timeout: Duration::from_secs(60),
             shutdown_grace: Duration::from_secs(5),
+            upstream: None,
+            auth: None,
         }
     }
 }
@@ -87,6 +129,7 @@ pub(crate) struct Context {
     pub sink: Arc<dyn CaptureSink>,
     pub intercept: Option<Intercept>,
     pub holds: Option<HoldController>,
+    pub rewriter: Option<Arc<dyn Rewriter>>,
     pub websockets: WebSocketRegistry,
 }
 
@@ -105,6 +148,7 @@ impl Proxy {
                 sink,
                 intercept: None,
                 holds: None,
+                rewriter: None,
                 websockets: WebSocketRegistry::default(),
             },
         })
@@ -114,6 +158,12 @@ impl Proxy {
     /// Holding itself is switched on and off on the controller.
     pub fn with_holds(mut self, holds: HoldController) -> Self {
         self.context.holds = Some(holds);
+        self
+    }
+
+    /// Applies match-and-replace rules to requests and responses.
+    pub fn with_rewriter(mut self, rewriter: Arc<dyn Rewriter>) -> Self {
+        self.context.rewriter = Some(rewriter);
         self
     }
 

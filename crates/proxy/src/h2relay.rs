@@ -184,6 +184,8 @@ async fn relay_stream(
             request: state.request.finish(),
             original_request: None,
             response: (!state.response.is_empty()).then(|| state.response.finish()),
+            original_response: None,
+            rewrites: Vec::new(),
             status: state.status,
             error,
             tunnel: false,
