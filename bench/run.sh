@@ -55,13 +55,18 @@ rm -rf "$work"
 mkdir -p "$(dirname "$work")"
 "$krypton" init "$work" >/dev/null
 cd "$work"
-"$krypton" scope add include --ip 127.0.0.1 --port "$PORT" >/dev/null
+# A remote target sets SCOPE_ARGS; local ones are on this machine.
+# shellcheck disable=SC2086
+"$krypton" scope add include ${SCOPE_ARGS:---ip 127.0.0.1 --port $PORT} >/dev/null
 
-token=$("$python" -c 'import secrets; print(secrets.token_hex(16))')
-"$krypton" oast serve --http "0.0.0.0:$oast_port" --token "$token" >oast.log 2>&1 &
-oast_pid=$!
-"$krypton" oast set --server "http://127.0.0.1:$oast_port" \
-    --probe-url "http://$oast_host:$oast_port" --token "$token" --wait 15 >/dev/null
+# A remote target cannot reach a callback server on this machine.
+if [ -z "${NO_CALLBACKS:-}" ]; then
+    token=$("$python" -c 'import secrets; print(secrets.token_hex(16))')
+    "$krypton" oast serve --http "0.0.0.0:$oast_port" --token "$token" >oast.log 2>&1 &
+    oast_pid=$!
+    "$krypton" oast set --server "http://127.0.0.1:$oast_port" \
+        --probe-url "http://$oast_host:$oast_port" --token "$token" --wait 15 >/dev/null
+fi
 
 if [ ${#role[@]} -gt 0 ]; then
     "$krypton" roles set "$ROLE_FILE" >/dev/null
@@ -72,7 +77,7 @@ fi
 
 echo "== crawling, logged in"
 "$krypton" crawl --seed "$TARGET/" --depth 3 "${crawl[@]}" "${role[@]}" \
-    --rate 20 --concurrency 4 --max 3000 --show 0 >crawl.log
+    --rate "${RATE:-20}" --concurrency "${CONCURRENCY:-4}" --max 3000 --show 0 >crawl.log
 
 echo "== sending the browsing requests"
 for request in "$here/$app"/requests/*.http; do
@@ -81,8 +86,8 @@ done
 
 echo "== scanning"
 start_time=$(date +%s)
-"$krypton" scan --host 127.0.0.1 --limit 5000 --include-unsafe "${role[@]}" \
-    --rate 20 --concurrency 4 --max 100000 | tee scan.log
+"$krypton" scan --host "${SCAN_HOST:-127.0.0.1}" --limit 5000 --include-unsafe "${role[@]}" \
+    --rate "${RATE:-20}" --concurrency "${CONCURRENCY:-4}" --max 100000 | tee scan.log
 echo "scan took $(($(date +%s) - start_time)) s" | tee -a scan.log
 
 "$krypton" findings list --json --limit 1000 >findings.json

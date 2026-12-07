@@ -86,6 +86,8 @@ enum Place {
     Query,
     Form,
     Json,
+    /// A segment of the URL path, counted from 1 among the non-empty ones.
+    Path(usize),
 }
 
 impl Place {
@@ -94,8 +96,57 @@ impl Place {
             Place::Query => "query",
             Place::Form => "body",
             Place::Json => "JSON",
+            Place::Path(_) => "path",
         }
     }
+}
+
+/// Most path segments tested per request.
+const MAX_PATH_POINTS: usize = 3;
+
+/// Percent-encodes everything in a path segment but unreserved characters.
+fn encode_segment(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// The path segments worth testing: never the first (usually a fixed
+/// prefix) or one that names a file; identifiers first, then from the
+/// end, which is where REST APIs put names and ids.
+fn path_points(path: &str) -> Vec<Point> {
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let mut chosen: Vec<usize> = Vec::new();
+    let candidate = |i: usize| i > 0 && !segments[i].contains('.');
+    for (i, segment) in segments.iter().enumerate() {
+        if candidate(i) && path_template(&format!("/{segment}")) != format!("/{segment}") {
+            chosen.push(i);
+        }
+    }
+    for i in (0..segments.len()).rev() {
+        if candidate(i) && !chosen.contains(&i) {
+            chosen.push(i);
+        }
+    }
+    chosen.truncate(MAX_PATH_POINTS);
+    chosen
+        .into_iter()
+        .map(|i| Point {
+            place: Place::Path(i + 1),
+            name: format!("segment {}", i + 1),
+            value: url::form_urlencoded::parse(format!("v={}", segments[i]).as_bytes())
+                .next()
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_else(|| segments[i].to_string()),
+        })
+        .collect()
 }
 
 /// One parameter that can take a probe.
@@ -237,6 +288,15 @@ fn points(request: &[u8]) -> Vec<Point> {
     let line = String::from_utf8_lossy(head.split(|&b| b == b'\n').next().unwrap_or_default())
         .into_owned();
     let mut out = Vec::new();
+    if let Some(target) = line.split_whitespace().nth(1) {
+        // An absolute-form target carries the origin before the path.
+        let path = match target.split_once("://") {
+            Some((_, rest)) => rest.find('/').map_or("/", |i| &rest[i..]),
+            None => target,
+        };
+        let path = path.split('?').next().unwrap_or_default();
+        out.extend(path_points(path));
+    }
     if let Some(query) = line
         .split_whitespace()
         .nth(1)
@@ -287,6 +347,48 @@ fn inject(request: &[u8], point: &Point, value: &str) -> Vec<u8> {
     let head_end = find_head_end(request).unwrap_or(request.len());
     let (head, body) = request.split_at(head_end);
     match point.place {
+        Place::Path(n) => {
+            let text = String::from_utf8_lossy(head);
+            let line_end = text.find('\n').map_or(text.len(), |i| i + 1);
+            let (line, rest) = text.split_at(line_end);
+            let mut parts: Vec<String> = line.trim_end().split(' ').map(str::to_string).collect();
+            if let Some(target) = parts.get_mut(1) {
+                let (origin, path_and_query) = match target.split_once("://") {
+                    Some((scheme, rest)) => {
+                        let at = rest.find('/').unwrap_or(rest.len());
+                        (
+                            format!("{scheme}://{}", &rest[..at]),
+                            rest[at..].to_string(),
+                        )
+                    }
+                    None => (String::new(), target.clone()),
+                };
+                let (path, query) = match path_and_query.split_once('?') {
+                    Some((p, q)) => (p.to_string(), format!("?{q}")),
+                    None => (path_and_query, String::new()),
+                };
+                let mut seen = 0;
+                let rebuilt: Vec<String> = path
+                    .split('/')
+                    .map(|segment| {
+                        if segment.is_empty() {
+                            return String::new();
+                        }
+                        seen += 1;
+                        if seen == n {
+                            encode_segment(value)
+                        } else {
+                            segment.to_string()
+                        }
+                    })
+                    .collect();
+                *target = format!("{origin}{}{query}", rebuilt.join("/"));
+            }
+            let ending = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
+            let mut out = format!("{}{ending}{rest}", parts.join(" ")).into_bytes();
+            out.extend_from_slice(body);
+            out
+        }
         Place::Query => {
             let text = String::from_utf8_lossy(head);
             let line_end = text.find('\n').map_or(text.len(), |i| i + 1);
@@ -757,6 +859,13 @@ impl JobWork for ScanWork {
         if self.done(&probe) {
             return;
         }
+        // A probe that got no response proves nothing either way: an
+        // empty answer would read as "the error went away" or "the page
+        // changed". Blind probes only need to have been sent.
+        let blind = matches!(probe.step, Step::Blind { .. });
+        if !blind && (result.error.is_some() || response.is_empty()) {
+            return;
+        }
         let value = result.payloads.get(3).cloned().unwrap_or_default();
         let exchange = result.exchange;
         let status = status_of(response);
@@ -772,7 +881,38 @@ impl JobWork for ScanWork {
             }
             Step::Xss { marker } => {
                 let raw = format!("{marker}<x");
-                if media(response).contains("html") && text.contains(&raw) {
+                let json_body = serde_json::from_str::<serde_json::Value>(text.trim()).is_ok();
+                if media(response).contains("html")
+                    && text.contains(&raw)
+                    && json_body
+                    && probe.point.place == Place::Json
+                {
+                    // A JSON request cannot be forged by a form on another
+                    // site without a CORS preflight, so this is not the
+                    // usual reflected XSS: report the content type instead.
+                    let as_json = Probe {
+                        base: Arc::clone(&probe.base),
+                        point: probe.point.clone(),
+                        check: "json-as-html",
+                        step: probe.step.clone(),
+                    };
+                    self.report(
+                        &as_json,
+                        exchange,
+                        Found {
+                            title: "Input reflected in JSON served as HTML".into(),
+                            severity: Severity::Low,
+                            confidence: Confidence::Firm,
+                            description: "A JSON response that repeats this parameter unencoded is sent with an HTML content type. The request takes a JSON body, which another site cannot send without a CORS preflight, so it is not directly exploitable as cross-site scripting; it becomes so if the endpoint also accepts form or query input, or if CORS allows other origins.".into(),
+                            remediation: "Send JSON as application/json, and add X-Content-Type-Options: nosniff.",
+                            look_for: format!("Look for `{raw}` in a response with a text/html content type."),
+                            evidence: vec![
+                                (exchange, "request", value),
+                                (exchange, "response", around(&text, &raw)),
+                            ],
+                        },
+                    );
+                } else if media(response).contains("html") && text.contains(&raw) {
                     self.report(
                         &probe,
                         exchange,
@@ -1099,6 +1239,78 @@ mod tests {
             out.ends_with("Content-Length: 15\r\n\r\nuser=a&pass=xyz"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn path_segments_are_points_and_take_probes() {
+        let get = b"GET /api/users/ann/posts?x=1 HTTP/1.1\r\nHost: a\r\n\r\n";
+        let names: Vec<_> = points(get).into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["segment 4", "segment 3", "segment 2", "x"]);
+        let ann = points(get)
+            .into_iter()
+            .find(|p| p.name == "segment 3")
+            .expect("segment");
+        assert_eq!(ann.value, "ann");
+        assert_eq!(
+            inject(get, &ann, "ann'<x"),
+            b"GET /api/users/ann%27%3Cx/posts?x=1 HTTP/1.1\r\nHost: a\r\n\r\n"
+        );
+        let absolute = b"GET http://a.test/v1/items/42 HTTP/1.1\r\n\r\n";
+        let first = &points(absolute)[0];
+        assert_eq!(
+            (first.name.as_str(), first.value.as_str()),
+            ("segment 3", "42")
+        );
+        assert_eq!(
+            inject(absolute, first, "42'"),
+            b"GET http://a.test/v1/items/42%27 HTTP/1.1\r\n\r\n"
+        );
+        assert!(points(b"GET /index.php HTTP/1.1\r\n\r\n").is_empty());
+    }
+
+    #[test]
+    fn a_failed_probe_is_not_evidence() {
+        let store = Arc::new(
+            Store::create(
+                &std::env::temp_dir().join(format!("kr-{}", uuid::Uuid::new_v4())),
+                "t",
+            )
+            .expect("store"),
+        );
+        let mut work = ScanWork::new(store, None, None);
+        let checks: HashSet<&'static str> = ["sql-injection-error"].into_iter().collect();
+        let request = b"GET /item?id=1 HTTP/1.1\r\nHost: a\r\n\r\n".to_vec();
+        let baseline: &[u8] = b"HTTP/1.1 200 OK\r\n\r\nok";
+        work.add(
+            ExchangeId::new(),
+            "http://a.test/item?id=1",
+            "GET",
+            request,
+            Some(baseline),
+            &checks,
+        );
+        let quote = work.next().expect("quote probe");
+        let result = |p: &Planned, error: Option<&str>| JobResult {
+            seq: 0,
+            exchange: Some(ExchangeId::new()),
+            payloads: p.payloads.clone(),
+            status: None,
+            length: None,
+            duration_ms: None,
+            error: error.map(str::to_string),
+            matches: Vec::new(),
+            extracts: Vec::new(),
+        };
+        let error_page = b"HTTP/1.1 500 Error\r\n\r\nYou have an error in your SQL syntax";
+        work.finished(&result(&quote, None), "", error_page);
+        let escaped = work.next().expect("escaped probe");
+        // The escaped probe fails to send: no finding may come of it.
+        work.finished(
+            &result(&escaped, Some("could not connect to a.test:80")),
+            "",
+            b"",
+        );
+        assert!(work.reported.is_empty());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Scanner benchmark
 
-How well KRYPTON's scanner finds known flaws in three deliberately
+How well KRYPTON's scanner finds known flaws in four deliberately
 vulnerable applications, and what it reports that is not there. The
 method and the scripts are here so anyone can run it again and check the
 numbers.
@@ -12,6 +12,7 @@ numbers.
 | [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | `bkimminich/juice-shop:latest`, digest `sha256:bf5cb003...148f` | A single-page shop on Node.js and SQLite |
 | [DVWA](https://github.com/digininja/DVWA) 1.10 | `vulnerables/web-dvwa:latest`, digest `sha256:dae203fe...daa7` | PHP and MariaDB pages, security level "low" |
 | [crAPI](https://github.com/OWASP/crAPI) | compose file at commit `700f03d1`, images `latest` | A REST API of several services on PostgreSQL and MongoDB |
+| [Invicti REST API](http://rest.vulnweb.com/) | the public instance at `rest.vulnweb.com` | A PHP and MySQL REST API kept online by Invicti for testing scanners |
 
 ## Method
 
@@ -66,7 +67,13 @@ from `main`.
 | Juice Shop | 5 | 3 | 0 | 201 | 30 s |
 | DVWA | 9 | 8 | 0 | 562 | 150 s |
 | crAPI | 2 | 2 | 0 | 394 | 87 s |
-| **All** | **16** | **13** | **0** | | |
+| Invicti REST API | 4 | 4 | 0 | 424 | 97 s |
+| **All** | **20** | **17** | **0** | | |
+
+The Invicti REST API is on the internet, not in Docker, so it was run
+on 7 December 2026 at 5 requests a second with no callback server, which
+it cannot reach. The other three were run again that day after the
+changes below and gave the same results.
 
 ### Juice Shop
 
@@ -114,6 +121,25 @@ The coupon endpoint answers a quote with a bare 500 page and no database
 message, so the finding is tentative: one and three quotes break it, two
 do not.
 
+### Invicti REST API
+
+| Known flaw | Where | Found by |
+| ---------- | ----- | -------- |
+| SQL injection in the user name | `GET /basic_authentication/api/users/pgorczany` `segment 4` | sql-injection-error, sql-injection-boolean (firm) |
+| Cross-site scripting in the post id | `GET /basic_authentication/api/posts/{n}` `segment 4` | reflected-xss (firm) |
+| Cross-site scripting in the comment id | `GET /basic_authentication/api/comments/{n}` `segment 4` | reflected-xss (firm) |
+| Cross-site scripting in the user name of a user's posts | `GET /basic_authentication/api/users/pgorczany/posts` `segment 4` | reflected-xss (firm) |
+
+All four flaws are in the path. The API answers JSON with
+`Content-Type: text/html` and copies the path segment into it unencoded,
+so `/posts/a<x>` gives a page a browser will render. The fourth was not
+on our first list; KRYPTON found it and it was checked by hand.
+
+The same API also copies JSON request bodies into its answers as HTML.
+A page on another site cannot send a JSON body without a CORS preflight,
+which this API does not allow, so these are reported as the low
+`json-as-html` finding, not as cross-site scripting.
+
 ## What the benchmark changed
 
 The first runs found 8 of the 16. Each miss was read to see whether it
@@ -129,6 +155,15 @@ was the scanner's fault, and these were fixed:
 Also found and fixed: a failed login request sent as a role logged the
 role in again each time, doubling the requests to login endpoints.
 
+The Invicti REST API's first run found none of its flaws and reported
+three it should not have:
+
+| Problem | Cause | Fix |
+| ------- | ----- | --- |
+| No flaw found | Path segments were not tested | Up to three path segments per request are insertion points, placeholders such as `{n}` first |
+| Three reflected cross-site scripting reports in JSON bodies | A JSON body cannot be sent from another site without a preflight | Reported as the low `json-as-html` finding instead |
+| A false SQL injection in `user_id`, seen when DNS failed for a few minutes | The probe with two quotes failed, and its empty answer read as the error going away | Probes that fail or come back empty are not evidence, and a request that cannot connect is tried once more after two seconds |
+
 ## Running it
 
 Needs Docker, curl, Python 3 and bash (Git Bash on Windows).
@@ -138,6 +173,7 @@ cargo build --release -p krypton
 KRYPTON=target/release/krypton bench/run.sh juice-shop
 KRYPTON=target/release/krypton bench/run.sh dvwa
 KRYPTON=target/release/krypton bench/run.sh crapi
+KRYPTON=target/release/krypton bench/run.sh vulnweb-rest
 ```
 
 Each run leaves its project, logs, `findings.json` and `score.md` in
@@ -147,7 +183,7 @@ lasts; `OAST_PORT` changes it.
 
 ## Limits of this benchmark
 
-- Three applications, sixteen flaws. It shows what works and what does
+- Four applications, twenty flaws. It shows what works and what does
   not, not a rate to expect on other software.
 - The lists are ours. They follow each project's own documentation of
   its flaws, limited to KRYPTON's classes; another reviewer could draw
@@ -158,3 +194,8 @@ lasts; `OAST_PORT` changes it.
 - DVWA's login needs a token from the login page first, which a role's
   single login request cannot fetch, so the script logs in and gives the
   role the session cookie.
+- The Invicti REST API is shared and online, so others' test data can
+  change its answers between runs, and the network between here and it
+  is part of the result. Its sibling sites `testphp.vulnweb.com` and
+  `testhtml5.vulnweb.com` did not answer from this network on the day of
+  the run, so they are not included.

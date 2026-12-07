@@ -56,7 +56,10 @@ what meets it.
   out-of-band callback service, which is the next item on the roadmap.
 - Stored cross-site scripting, which shows up on a different page, is
   not found.
-- Paths, cookies and headers are not yet tested as parameters.
+- Cookies and headers are not yet tested as parameters. Up to three path
+  segments of each request are, placeholders such as `{n}` first; the
+  first segment and any with a dot in it, which are usually files, are
+  not.
 - Pages that change on every load can hide boolean SQL injection; the
   second round keeps them from producing false reports, at the cost of
   missing some real ones.

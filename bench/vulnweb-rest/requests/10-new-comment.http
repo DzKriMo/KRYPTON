@@ -1,0 +1,6 @@
+POST /basic_authentication/api/comments HTTP/1.1
+Host: rest.vulnweb.com
+Content-Type: application/json
+Content-Length: 56
+
+{"user_id":"1","post_id":"2","comment":"a test comment"}

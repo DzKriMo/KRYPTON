@@ -1,0 +1,3 @@
+GET /basic_authentication/api/comments HTTP/1.1
+Host: rest.vulnweb.com
+

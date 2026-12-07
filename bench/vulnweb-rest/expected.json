@@ -1,0 +1,29 @@
+{
+  "app": "Invicti vulnerable REST API (rest.vulnweb.com)",
+  "flaws": [
+    {
+      "name": "SQL injection in the user name path segment (MySQL error)",
+      "class": "sqli",
+      "location": "GET /basic_authentication/api/users/pgorczany",
+      "parameter": "segment 4"
+    },
+    {
+      "name": "Post id path segment reflected unencoded in JSON served as text/html",
+      "class": "xss",
+      "location": "GET /basic_authentication/api/posts/{n}",
+      "parameter": "segment 4"
+    },
+    {
+      "name": "Comment id path segment reflected unencoded in JSON served as text/html",
+      "class": "xss",
+      "location": "GET /basic_authentication/api/comments/{n}",
+      "parameter": "segment 4"
+    },
+    {
+      "name": "User name path segment reflected unencoded in JSON served as text/html",
+      "class": "xss",
+      "location": "GET /basic_authentication/api/users/pgorczany/posts",
+      "parameter": "segment 4"
+    }
+  ]
+}

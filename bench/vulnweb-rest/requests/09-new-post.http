@@ -1,0 +1,6 @@
+POST /basic_authentication/api/posts HTTP/1.1
+Host: rest.vulnweb.com
+Content-Type: application/json
+Content-Length: 67
+
+{"user_id":"1","title":"krypton benchmark","content":"a test post"}

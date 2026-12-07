@@ -84,6 +84,12 @@ pub struct Sent {
     pub error: Option<String>,
 }
 
+/// Whether an error from [`Prepared::send`] happened while connecting, so
+/// nothing reached the server and sending again cannot repeat an effect.
+pub fn is_connect_failure(error: &str) -> bool {
+    error.starts_with("could not connect to ") || error.starts_with("timed out connecting to ")
+}
+
 /// Works out where `request` goes when sent to `target`
 /// (`scheme://host[:port]`).
 ///

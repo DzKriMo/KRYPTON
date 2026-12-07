@@ -9,7 +9,7 @@ use std::time::Duration;
 use krypton_domain::{
     Actor, AuditEvent, AuditOutcome, JobLimits, JobRecord, JobResult, JobStatus, Source,
 };
-use krypton_proxy::client::ClientOptions;
+use krypton_proxy::client::{ClientOptions, is_connect_failure};
 use krypton_storage::ResultQuery;
 use time::OffsetDateTime;
 use tokio::task::JoinSet;
@@ -35,6 +35,9 @@ pub const MCP_LIMITS: JobLimits = JobLimits {
     concurrency: 1,
     max_requests: 500,
 };
+
+/// How long to wait before sending again after a connection failure.
+const RETRY_AFTER: Duration = Duration::from_secs(2);
 
 /// How often a paused job checks whether it was resumed.
 const PAUSE_POLL: Duration = Duration::from_millis(250);
@@ -398,18 +401,27 @@ async fn send_one(
         inspect: own,
     } = planned;
     let inspect = own.unwrap_or(inspect);
-    match app
-        .send(
+    let send = || {
+        app.send(
             actor,
             SendRequest {
-                role,
-                ..SendRequest::new(target, request)
+                role: role.clone(),
+                ..SendRequest::new(target.clone(), request.clone())
             },
             options,
             Some(link),
         )
-        .await
+    };
+    let mut outcome = send().await;
+    // A failure while connecting (a resolver hiccup, a dropped SYN) sent
+    // nothing, so one more try cannot repeat an effect on the server.
+    if let Ok((record, _)) = &outcome
+        && record.error.as_deref().is_some_and(is_connect_failure)
     {
+        sleep(RETRY_AFTER).await;
+        outcome = send().await;
+    }
+    match outcome {
         Ok((record, response)) => {
             let response = response.unwrap_or_default();
             let (matches, extracts) = inspect(&response);

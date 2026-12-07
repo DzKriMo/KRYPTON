@@ -7,6 +7,11 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- The active scan tests path segments as parameters: up to three per
+  request, named `segment N`, placeholders such as `{n}` first. A
+  fourth benchmark target, Invicti's public REST API, has all its flaws
+  in the path (`bench/vulnweb-rest`).
+
 - Sharing projects (ADR 0028): `krypton project merge` and Merge on the
   Dashboard bring a teammate's export into your project. Traffic and
   hypotheses join, findings meet by key and take their decision where
@@ -127,6 +132,15 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Input reflected in a JSON body that is served as HTML is reported as
+  the low `json-as-html` finding, not as cross-site scripting, since
+  another site cannot send that body without a preflight.
+- A probe that fails or comes back empty is no longer read as evidence,
+  so a network failure cannot make an SQL injection report.
+- Jobs try a request that could not connect once more after two
+  seconds.
+- `bench/run.sh` runs against remote targets (`SCOPE_ARGS`,
+  `SCAN_HOST`, `NO_CALLBACKS`, `RATE`, `CONCURRENCY`).
 - SQL injection checks know more database errors (SQLite, SQL Server,
   Oracle, driver stack traces), try numbers both bare and quoted, and
   report a quote that breaks the server with no message as tentative.
