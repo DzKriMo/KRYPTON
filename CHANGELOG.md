@@ -7,6 +7,12 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Active checks for web cache poisoning through unkeyed forwarding
+  headers (on a cache-busted URL, so no one else is served the probe),
+  OAuth `redirect_uri` that is not checked, and HTTP request smuggling
+  by timing (CL.TE first, TE.CL only when CL.TE is ruled out). Passive
+  checks for OAuth requests without `state`, the implicit flow, and
+  code flows without PKCE.
 - GraphQL (ADR 0033): `krypton graphql` reads the schema through
   introspection and sends one operation per query, arguments as
   variables, so the scanner tests each. Read-only GraphQL POSTs are

@@ -33,6 +33,9 @@ CLASSES = {
     "xxe": "xxe",
     "jwt-signature": "jwt",
     "host-header-injection": "host",
+    "web-cache-poisoning": "cache",
+    "oauth-redirect-uri": "redirect",
+    "request-smuggling": "smuggling",
 }
 
 

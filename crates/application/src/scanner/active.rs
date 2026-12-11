@@ -39,6 +39,9 @@ pub const CHECKS: &[&str] = &[
     "xxe",
     "jwt-signature",
     "host-header-injection",
+    "web-cache-poisoning",
+    "oauth-redirect-uri",
+    "request-smuggling",
 ];
 
 /// Checks that need a callback server (ADR 0020).
@@ -146,6 +149,42 @@ static NOT_REVISITED: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Where the Host header probe points. `.invalid` never resolves.
 const HOST_PROBE: &str = "krypton-host.invalid";
+
+/// Headers caches often leave out of their key, tried for web cache
+/// poisoning.
+const UNKEYED_HEADERS: &[&str] = &["X-Forwarded-Host", "X-Host", "X-Forwarded-Server"];
+
+/// Response headers that show a cache in front of the application.
+const CACHE_SIGNS: &[&str] = &[
+    "age",
+    "x-cache",
+    "cf-cache-status",
+    "x-varnish",
+    "x-cache-hits",
+    "x-served-by",
+    "x-proxy-cache",
+    "akamai-cache-status",
+    "fastly-debug-digest",
+];
+
+/// Request smuggling probes: the name of the disagreement, the
+/// Transfer-Encoding header line, the Content-Length, and the body. Each
+/// is built so a front end and back end that read the body differently
+/// leave the back end waiting for bytes that never come. CL.TE comes
+/// first: sending the TE.CL probe to a CL.TE system can upset other
+/// users' requests, so it is only sent when the CL.TE ones were quick.
+const SMUGGLES: &[(&str, &str, usize, &str)] = &[
+    ("CL.TE", "Transfer-Encoding: chunked", 4, "1\r\nA\r\nX"),
+    ("CL.TE", "Transfer-Encoding:\tchunked", 4, "1\r\nA\r\nX"),
+    ("TE.CL", "Transfer-Encoding: chunked", 6, "0\r\n\r\nX"),
+];
+
+/// A response this slow, or one that never came, counts as a back end
+/// left waiting.
+const SLOW_MS: u64 = 5000;
+/// The control request must be this quick for the slowness to mean
+/// anything.
+const QUICK_MS: u64 = 2000;
 
 /// Files an external XML entity is pointed at.
 const XXE_FILES: &[&str] = &["file:///etc/passwd", "file:///c:/windows/win.ini"];
@@ -531,6 +570,9 @@ struct Base {
     location: String,
     baseline_status: Option<u16>,
     baseline: String,
+    /// The captured response came through a cache, or says it may be
+    /// cached.
+    cached: bool,
 }
 
 /// What a probe is for, and what has been seen so far.
@@ -592,6 +634,20 @@ enum Step {
     Jwt(JwtStep),
     /// `X-Forwarded-Host` set to `HOST_PROBE`.
     HostHeader,
+    /// An unkeyed header set to `HOST_PROBE` on a URL made unique with
+    /// `buster`, then the same URL without the header: if the value is
+    /// still there, a cache kept the poisoned answer.
+    CachePoison {
+        buster: String,
+        phase: u8,
+    },
+    /// `SMUGGLES[variant]`; phase 0 is the probe, 1 a well-formed control
+    /// that must be quick, 2 the probe again.
+    Smuggle {
+        variant: usize,
+        phase: u8,
+        first_ms: u64,
+    },
     Template {
         syntax: &'static str,
         round: u8,
@@ -667,6 +723,10 @@ pub(crate) struct ScanWork {
     jwt_requests: HashMap<String, u8>,
     /// Hosts already reported for the Host header.
     host_header_hosts: HashSet<String>,
+    /// Hosts whose cache has been poisoned, and origins tried for
+    /// smuggling.
+    cache_hosts: HashSet<String>,
+    smuggle_origins: HashSet<String>,
 }
 
 /// A value a probe left, and where.
@@ -1002,6 +1062,8 @@ impl ScanWork {
             marker: Regex::new(&format!("kr{token}s?[0-9]+<x")).expect("pattern"),
             jwt_requests: HashMap::new(),
             host_header_hosts: HashSet::new(),
+            cache_hosts: HashSet::new(),
+            smuggle_origins: HashSet::new(),
             token,
         }
     }
@@ -1065,6 +1127,7 @@ impl ScanWork {
             ),
             baseline_status: baseline.and_then(status_of),
             baseline: baseline.map(response_text).unwrap_or_default(),
+            cached: baseline.is_some_and(looks_cached),
             request,
         });
         let method = method.to_ascii_uppercase();
@@ -1231,6 +1294,40 @@ impl ScanWork {
                 step: Step::HostHeader,
             });
         }
+        if checks.contains("web-cache-poisoning") && method == "GET" && base.cached {
+            for header in UNKEYED_HEADERS {
+                extra += 1;
+                let buster = format!("kcb{}{}", self.token, self.next_id);
+                self.push(Probe {
+                    base: Arc::clone(&base),
+                    point: Point {
+                        place: Place::Header,
+                        name: (*header).to_string(),
+                        value: String::new(),
+                    },
+                    check: "web-cache-poisoning",
+                    step: Step::CachePoison { buster, phase: 0 },
+                });
+            }
+        }
+        if checks.contains("request-smuggling") && self.smuggle_origins.insert(base.target.clone())
+        {
+            extra += 1;
+            self.push(Probe {
+                base: Arc::clone(&base),
+                point: Point {
+                    place: Place::Header,
+                    name: "Transfer-Encoding".into(),
+                    value: String::new(),
+                },
+                check: "request-smuggling",
+                step: Step::Smuggle {
+                    variant: 0,
+                    phase: 0,
+                    first_ms: 0,
+                },
+            });
+        }
         if checks.contains("jwt-signature")
             && base.baseline_status.is_some_and(|s| s < 400)
             && let Some(point) = jwt_point(&base.request)
@@ -1271,6 +1368,24 @@ impl ScanWork {
             Step::Store { value, .. } => value.clone(),
             Step::Xxe { index } => XXE_FILES[*index].to_string(),
             Step::HostHeader => HOST_PROBE.to_string(),
+            Step::CachePoison { buster, phase } => {
+                if *phase == 0 {
+                    format!("{HOST_PROBE} on ?krypton-cb={buster}")
+                } else {
+                    format!("no header on ?krypton-cb={buster}")
+                }
+            }
+            Step::Smuggle { variant, phase, .. } => {
+                let (kind, te, length, _) = SMUGGLES[*variant];
+                if *phase == 1 {
+                    "a well-formed request".to_string()
+                } else {
+                    format!(
+                        "{kind}: {} with Content-Length: {length}",
+                        te.replace('\t', "<tab>")
+                    )
+                }
+            }
             Step::Jwt(step) => {
                 let Some(token) = JWT.find(original) else {
                     return original.clone();
@@ -1408,6 +1523,9 @@ impl ScanWork {
         if probe.check == "host-header-injection"
             && self.host_header_hosts.contains(&probe.base.host)
         {
+            return true;
+        }
+        if probe.check == "web-cache-poisoning" && self.cache_hosts.contains(&probe.base.host) {
             return true;
         }
         // Once a parameter is shown to be injectable, the slow probes
@@ -1587,6 +1705,182 @@ impl ScanWork {
     }
 }
 
+impl ScanWork {
+    /// Judges a smuggling probe by its time: a back end left waiting
+    /// answers slowly or not at all, a well-formed control answers fast.
+    fn smuggle_result(
+        &mut self,
+        probe: &Probe,
+        result: &JobResult,
+        variant: usize,
+        phase: u8,
+        first_ms: u64,
+    ) {
+        let ms = result.duration_ms.unwrap_or(0);
+        let timed_out = result
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("timed out") || e.contains("timeout"));
+        let slow = timed_out || ms >= SLOW_MS;
+        match phase {
+            0 if slow => self.follow(
+                probe,
+                Step::Smuggle {
+                    variant,
+                    phase: 1,
+                    first_ms: ms,
+                },
+            ),
+            0 => {
+                // Quick: this way of disagreeing is not there. The TE.CL
+                // probe follows only once every CL.TE one was quick.
+                if variant + 1 < SMUGGLES.len() {
+                    self.follow(
+                        probe,
+                        Step::Smuggle {
+                            variant: variant + 1,
+                            phase: 0,
+                            first_ms: 0,
+                        },
+                    );
+                }
+            }
+            1 if !slow && ms <= QUICK_MS && result.error.is_none() => self.follow(
+                probe,
+                Step::Smuggle {
+                    variant,
+                    phase: 2,
+                    first_ms,
+                },
+            ),
+            2 if slow => {
+                let (kind, te, length, _) = SMUGGLES[variant];
+                let te = te.replace('\t', "<tab>");
+                let (front, back) = if kind == "CL.TE" {
+                    ("Content-Length", "Transfer-Encoding")
+                } else {
+                    ("Transfer-Encoding", "Content-Length")
+                };
+                self.report(
+                    probe,
+                    result.exchange,
+                    Found {
+                        title: format!("HTTP request smuggling ({kind})"),
+                        severity: Severity::High,
+                        confidence: Confidence::Firm,
+                        description: format!(
+                            "A request with both `{te}` and `Content-Length: {length}` left \
+                             the server waiting twice ({first_ms} ms and {ms} ms), while a \
+                             well-formed one was answered at once. The front end reads the \
+                             body by {front} and the back end by {back}, so one request can \
+                             be made to carry the start of another: other users' requests \
+                             can be captured or answered with an attacker's."
+                        ),
+                        remediation: "Make the front end reject requests with both \
+                        Content-Length and Transfer-Encoding, normalise them before \
+                        forwarding, or use HTTP/2 to the back end.",
+                        look_for: "Send the probe twice and a normal request between: the \
+                        probes hang, the normal request does not."
+                            .into(),
+                        evidence: vec![(
+                            result.exchange,
+                            "request",
+                            format!("{kind}: {te} with Content-Length: {length}"),
+                        )],
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether a response came through a cache or says it may be kept by one.
+fn looks_cached(response: &[u8]) -> bool {
+    let (headers, _) = split_message(response);
+    CACHE_SIGNS
+        .iter()
+        .any(|name| header_values(headers, name).next().is_some())
+        || header_values(headers, "via").any(|v| {
+            let v = v.to_ascii_lowercase();
+            v.contains("cache") || v.contains("varnish") || v.contains("cloudfront")
+        })
+        || header_values(headers, "cache-control").any(|v| {
+            let v = v.to_ascii_lowercase();
+            (v.contains("public") || v.contains("s-maxage"))
+                && !v.contains("no-store")
+                && !v.contains("private")
+        })
+}
+
+/// The request with a query parameter of its own added, so the cache
+/// keeps the probe's answer apart from every other.
+fn with_buster(request: &[u8], buster: &str) -> Vec<u8> {
+    let line_end = request
+        .iter()
+        .position(|&b| b == b'\n')
+        .map_or(request.len(), |i| i + 1);
+    let line = String::from_utf8_lossy(&request[..line_end]).into_owned();
+    let mut parts: Vec<String> = line.trim_end().split(' ').map(str::to_string).collect();
+    if let Some(target) = parts.get_mut(1) {
+        let joiner = if target.contains('?') { '&' } else { '?' };
+        target.push_str(&format!("{joiner}krypton-cb={buster}"));
+    }
+    let ending = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
+    let mut out = format!("{}{ending}", parts.join(" ")).into_bytes();
+    out.extend_from_slice(&request[line_end..]);
+    out
+}
+
+/// A POST to the request's path with its headers, the body framing
+/// replaced: `SMUGGLES[variant]`, or a well-formed body when `None`.
+fn smuggle_request(request: &[u8], variant: Option<usize>) -> Vec<u8> {
+    let head_end = find_head_end(request).unwrap_or(request.len());
+    let head = String::from_utf8_lossy(&request[..head_end]);
+    let mut lines = head.lines();
+    let start = lines.next().unwrap_or_default();
+    let target = start.split(' ').nth(1).unwrap_or("/");
+    let path = match target.split_once("://") {
+        Some((_, rest)) => rest.find('/').map_or("/", |i| &rest[i..]),
+        None => target,
+    };
+    let mut out = format!("POST {path} HTTP/1.1\r\n");
+    for line in lines {
+        let name = line
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        if line.trim().is_empty()
+            || matches!(
+                name.as_str(),
+                "content-length" | "transfer-encoding" | "content-type" | "connection"
+            )
+        {
+            continue;
+        }
+        out.push_str(line);
+        out.push_str("\r\n");
+    }
+    out.push_str("Content-Type: application/x-www-form-urlencoded\r\n");
+    match variant {
+        Some(v) => {
+            let (_, te, length, body) = SMUGGLES[v];
+            out.push_str(&format!("Content-Length: {length}\r\n{te}\r\n\r\n{body}"));
+        }
+        None => out.push_str("Content-Length: 3\r\n\r\nx=1"),
+    }
+    out.into_bytes()
+}
+
+/// Whether a request is an OAuth authorization request.
+fn is_oauth_authorization(request: &[u8]) -> bool {
+    let line = String::from_utf8_lossy(request.split(|&b| b == b'\n').next().unwrap_or_default())
+        .into_owned();
+    line.contains("response_type=") && line.contains("client_id=")
+}
+
 /// What a report is known by: one per check, request and parameter.
 fn report_key(probe: &Probe, check: &str) -> (String, ExchangeId, String) {
     (
@@ -1676,6 +1970,17 @@ impl JobWork for ScanWork {
             }
             let request = match &probe.step {
                 Step::Revisit => probe.base.request.clone(),
+                Step::CachePoison { buster, phase } => {
+                    let busted = with_buster(&probe.base.request, buster);
+                    if *phase == 0 {
+                        inject(&busted, &probe.point, HOST_PROBE)
+                    } else {
+                        busted
+                    }
+                }
+                Step::Smuggle { variant, phase, .. } => {
+                    smuggle_request(&probe.base.request, (*phase != 1).then_some(*variant))
+                }
                 Step::Xxe { .. }
                 | Step::Blind {
                     separator: "xxe", ..
@@ -1740,6 +2045,15 @@ impl JobWork for ScanWork {
         // A probe that got no response proves nothing either way: an
         // empty answer would read as "the error went away" or "the page
         // changed". Blind probes only need to have been sent.
+        if let Step::Smuggle {
+            variant,
+            phase,
+            first_ms,
+        } = probe.step
+        {
+            self.smuggle_result(&probe, result, variant, phase, first_ms);
+            return;
+        }
         let blind = matches!(probe.step, Step::Blind { .. });
         if !blind && (result.error.is_some() || response.is_empty()) {
             return;
@@ -1785,6 +2099,50 @@ impl JobWork for ScanWork {
                         );
                         break;
                     }
+                }
+            }
+            // Judged above, by time, before the response is looked at.
+            Step::Smuggle { .. } => {}
+            Step::CachePoison { buster, phase } => {
+                let (headers, _) = split_message(response);
+                let shown = text.contains(HOST_PROBE)
+                    || header_values(headers, "location").any(|l| l.contains(HOST_PROBE));
+                if !shown || base.baseline.contains(HOST_PROBE) {
+                    return;
+                }
+                if phase == 0 {
+                    self.follow(&probe, Step::CachePoison { buster, phase: 1 });
+                } else {
+                    self.cache_hosts.insert(base.host.clone());
+                    self.report(
+                        &probe,
+                        exchange,
+                        Found {
+                            title: "Web cache poisoning".into(),
+                            severity: Severity::High,
+                            confidence: Confidence::Certain,
+                            description: format!(
+                                "A response built from the {} header, which the cache leaves \
+                                 out of its key, was kept and served to a later request without \
+                                 the header. Anyone can poison a page this way for everyone \
+                                 who loads it while it is cached. The probes used a query \
+                                 parameter of their own, so only that copy was poisoned.",
+                                probe.point.name
+                            ),
+                            remediation: "Do not build responses from headers the cache does \
+                            not key on, or add them to the cache key; drop forwarding headers \
+                            that do not come from your own proxies.",
+                            look_for: format!(
+                                "Request ?krypton-cb={buster} with {}: {HOST_PROBE}, then again \
+                                 without it, and look for {HOST_PROBE}.",
+                                probe.point.name
+                            ),
+                            evidence: vec![
+                                (exchange, "request", value),
+                                (exchange, "response", around(&text, HOST_PROBE)),
+                            ],
+                        },
+                    );
                 }
             }
             Step::HostHeader => {
@@ -2217,7 +2575,37 @@ impl JobWork for ScanWork {
                             h == REDIRECT_HOST || h.ends_with(&format!(".{REDIRECT_HOST}"))
                         })
                     });
-                if status.is_some_and(|s| (300..400).contains(&s)) && to_us {
+                let oauth =
+                    probe.point.name == "redirect_uri" && is_oauth_authorization(&base.request);
+                if status.is_some_and(|s| (300..400).contains(&s)) && to_us && oauth {
+                    let as_oauth = Probe {
+                        base: Arc::clone(&probe.base),
+                        point: probe.point.clone(),
+                        check: "oauth-redirect-uri",
+                        step: probe.step.clone(),
+                    };
+                    self.report(
+                        &as_oauth,
+                        exchange,
+                        Found {
+                            title: "OAuth redirect_uri not checked".into(),
+                            severity: Severity::High,
+                            confidence: Confidence::Certain,
+                            description: "The authorization server sends the user on to an \
+                            address it should not accept as this client's redirect_uri. The \
+                            authorization code or token goes with it, so a link to this \
+                            address hands an attacker the user's account."
+                                .into(),
+                            remediation: "Compare redirect_uri with the client's registered \
+                            addresses exactly, not by prefix or by what it contains.",
+                            look_for: format!("The response redirects to {REDIRECT_HOST}."),
+                            evidence: vec![
+                                (exchange, "request", value),
+                                (exchange, "response", format!("Location: {location}")),
+                            ],
+                        },
+                    );
+                } else if status.is_some_and(|s| (300..400).contains(&s)) && to_us {
                     self.report(
                         &probe,
                         exchange,
@@ -2789,6 +3177,132 @@ mod tests {
             reported(&work),
             ["host-header-injection header:X-Forwarded-Host"]
         );
+    }
+
+    fn header<'a>(request: &'a str, name: &str) -> Option<&'a str> {
+        request.lines().find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim().eq_ignore_ascii_case(name).then(|| v.trim())
+        })
+    }
+
+    #[test]
+    fn a_cached_page_built_from_a_header_is_poisoning() {
+        let checks: HashSet<&'static str> = ["web-cache-poisoning"].into_iter().collect();
+        let page = |host: &str| {
+            format!("HTTP/1.1 200 OK\r\nX-Cache: MISS\r\nContent-Type: text/html\r\n\r\n<a href=\"//{host}/x\">x</a>")
+                .into_bytes()
+        };
+        for caching in [true, false] {
+            let mut work = ScanWork::new(test_store(), None, None);
+            let request = b"GET /home HTTP/1.1\r\nHost: a.test\r\n\r\n".to_vec();
+            work.add(
+                ExchangeId::new(),
+                "http://a.test/home",
+                "GET",
+                request,
+                Some(&page("a.test")),
+                &checks,
+            );
+            let mut cache: HashMap<String, Vec<u8>> = HashMap::new();
+            drive(&mut work, |r| {
+                let text = String::from_utf8_lossy(r).into_owned();
+                let target = text.split(' ').nth(1).unwrap_or("/").to_string();
+                if caching && let Some(hit) = cache.get(&target) {
+                    return (hit.clone(), 5);
+                }
+                let host = header(&text, "X-Forwarded-Host").unwrap_or("a.test");
+                let answer = page(host);
+                cache.insert(target, answer.clone());
+                (answer, 5)
+            });
+            let expected: &[&str] = if caching {
+                &["web-cache-poisoning header:X-Forwarded-Host"]
+            } else {
+                &[]
+            };
+            assert_eq!(reported(&work), expected, "caching: {caching}");
+        }
+    }
+
+    #[test]
+    fn smuggling_needs_slow_probes_around_a_quick_control() {
+        let checks: HashSet<&'static str> = ["request-smuggling"].into_iter().collect();
+        let run = |server: &dyn Fn(&str) -> u64| {
+            let mut work = ScanWork::new(test_store(), None, None);
+            let request = b"GET / HTTP/1.1\r\nHost: a.test\r\n\r\n".to_vec();
+            work.add(
+                ExchangeId::new(),
+                "http://a.test/",
+                "GET",
+                request,
+                Some(b"HTTP/1.1 200 OK\r\n\r\nok"),
+                &checks,
+            );
+            let mut sent = Vec::new();
+            drive(&mut work, |r| {
+                let text = String::from_utf8_lossy(r).into_owned();
+                sent.push(text.clone());
+                (b"HTTP/1.1 200 OK\r\n\r\nok".to_vec(), server(&text))
+            });
+            (reported(&work), sent)
+        };
+        // The back end waits for a chunk the front end never forwards.
+        let (found, _) = run(&|r| {
+            if r.contains("Transfer-Encoding: chunked") && r.contains("Content-Length: 4") {
+                10_000
+            } else {
+                30
+            }
+        });
+        assert_eq!(found, ["request-smuggling header:Transfer-Encoding"]);
+        // Nothing hangs: all three probes are tried, TE.CL last.
+        let (found, sent) = run(&|_| 30);
+        assert!(found.is_empty());
+        assert_eq!(sent.len(), 3);
+        assert!(sent[2].contains("Content-Length: 6"));
+        // Everything is slow: the control shows it is the server.
+        let (found, _) = run(&|_| 6_000);
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn an_authorization_server_that_follows_any_redirect_uri() {
+        let checks: HashSet<&'static str> = ["open-redirect", "oauth-redirect-uri"]
+            .into_iter()
+            .collect();
+        let mut work = ScanWork::new(test_store(), None, None);
+        let target =
+            "/authorize?response_type=code&client_id=app&redirect_uri=https%3A%2F%2Fapp.test%2Fcb";
+        let request = format!("GET {target} HTTP/1.1\r\nHost: id.test\r\n\r\n").into_bytes();
+        work.add(
+            ExchangeId::new(),
+            &format!("https://id.test{target}"),
+            "GET",
+            request,
+            Some(b"HTTP/1.1 302 Found\r\nLocation: https://app.test/cb?code=1\r\n\r\n"),
+            &checks,
+        );
+        drive(&mut work, |r| {
+            let text = String::from_utf8_lossy(r).into_owned();
+            let line = text.lines().next().unwrap_or_default();
+            let query = line
+                .split(' ')
+                .nth(1)
+                .and_then(|t| t.split_once('?'))
+                .map(|(_, q)| q)
+                .unwrap_or_default();
+            let to = pairs(query)
+                .into_iter()
+                .find(|(k, _)| k == "redirect_uri")
+                .map(|(_, v)| v)
+                .unwrap_or_default();
+            (
+                format!("HTTP/1.1 302 Found\r\nLocation: {to}?code=1\r\n\r\n").into_bytes(),
+                5,
+            )
+        });
+        assert_eq!(reported(&work), ["oauth-redirect-uri query:redirect_uri"]);
     }
 
     #[test]

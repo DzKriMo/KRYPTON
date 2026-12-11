@@ -2,6 +2,7 @@
 //! sent and never send anything themselves. Each says what it saw and
 //! claims no more confidence than the exchange shows.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use krypton_codec::transform::{self, Direction, Step, Transform};
@@ -281,6 +282,7 @@ pub(crate) fn check(view: &ExchangeView<'_>) -> Vec<Sighting> {
     urls(&ctx, &mut reports);
     exposed_files(&ctx, &mut reports);
     graphql(&ctx, &mut reports);
+    oauth(&ctx, &mut reports);
     reports.into_iter().map(|r| r.into_sighting(&ctx)).collect()
 }
 
@@ -879,6 +881,71 @@ fn graphql(ctx: &Context<'_>, out: &mut Vec<Report>) {
     }
 }
 
+/// An OAuth authorization request, as the browser makes it.
+fn oauth(ctx: &Context<'_>, out: &mut Vec<Report>) {
+    let params: HashMap<String, String> = ctx
+        .url
+        .query_pairs()
+        .map(|(k, v)| (k.to_ascii_lowercase(), v.into_owned()))
+        .collect();
+    let (Some(response_type), true) = (
+        params.get("response_type"),
+        params.contains_key("client_id"),
+    ) else {
+        return;
+    };
+    let shown = format!("response_type={response_type}");
+    if !params.contains_key("state") {
+        out.push(Report {
+            check: "oauth-missing-state",
+            title: "OAuth authorization request without state".into(),
+            severity: Severity::Medium,
+            confidence: Confidence::Firm,
+            host_wide: false,
+            detail: "state".into(),
+            description: "The authorization request carries no state value, so the client \
+                cannot tell an answer it asked for from one an attacker started. A victim can \
+                be logged in to the attacker's account, or have it linked to theirs."
+                .into(),
+            remediation: "Send an unguessable state with every authorization request and \
+                check it when the user comes back.",
+            evidence: ctx.evidence("request", &shown),
+        });
+    }
+    let types: Vec<&str> = response_type.split_whitespace().collect();
+    if types.contains(&"token") {
+        out.push(Report {
+            check: "oauth-implicit-flow",
+            title: "OAuth implicit flow".into(),
+            severity: Severity::Low,
+            confidence: Confidence::Certain,
+            host_wide: false,
+            detail: "response_type".into(),
+            description: "The access token comes back in the address, where browser history, \
+                logs and Referer headers can carry it off. Current advice is to stop using the \
+                implicit flow."
+                .into(),
+            remediation: "Use the authorization code flow with PKCE.",
+            evidence: ctx.evidence("request", &shown),
+        });
+    } else if types.contains(&"code") && !params.contains_key("code_challenge") {
+        out.push(Report {
+            check: "oauth-no-pkce",
+            title: "OAuth code flow without PKCE".into(),
+            severity: Severity::Low,
+            confidence: Confidence::Firm,
+            host_wide: false,
+            detail: "code_challenge".into(),
+            description: "The authorization code is requested without a PKCE challenge, so a \
+                code stolen on its way back can be exchanged for a token by whoever has it."
+                .into(),
+            remediation: "Send a code_challenge with S256 and the verifier when exchanging \
+                the code.",
+            evidence: ctx.evidence("request", &shown),
+        });
+    }
+}
+
 fn urls(ctx: &Context<'_>, out: &mut Vec<Report>) {
     for (name, _) in ctx.url.query_pairs() {
         if SENSITIVE_PARAM.is_match(&name) {
@@ -1102,6 +1169,24 @@ mod tests {
             "HTTP/1.1 200 OK\r\n\r\n<p>Not found</p>",
         );
         assert!(!checks(&page).iter().any(|c| c.starts_with("exposed-")));
+    }
+
+    #[test]
+    fn oauth_requests_are_read() {
+        let weak = run(
+            "https://id.test/authorize?response_type=code&client_id=app&redirect_uri=https%3A%2F%2Fapp.test%2Fcb",
+            "GET /authorize HTTP/1.1\r\n\r\n",
+            "HTTP/1.1 302 Found\r\nLocation: /login\r\n\r\n",
+        );
+        let found = checks(&weak);
+        assert!(found.contains(&"oauth-missing-state"), "{found:?}");
+        assert!(found.contains(&"oauth-no-pkce"), "{found:?}");
+        let good = run(
+            "https://id.test/authorize?response_type=code&client_id=app&state=x7&code_challenge=abc&code_challenge_method=S256",
+            "GET /authorize HTTP/1.1\r\n\r\n",
+            "HTTP/1.1 302 Found\r\nLocation: /login\r\n\r\n",
+        );
+        assert!(!checks(&good).iter().any(|c| c.starts_with("oauth-")));
     }
 
     #[test]

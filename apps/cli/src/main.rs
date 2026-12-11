@@ -371,7 +371,8 @@ struct ScanArgs {
     /// path-traversal, open-redirect, template-injection,
     /// command-injection, ssrf, command-injection-blind, stored-xss,
     /// stored-template-injection, xxe, jwt-signature,
-    /// host-header-injection.
+    /// host-header-injection, web-cache-poisoning, oauth-redirect-uri,
+    /// request-smuggling.
     #[arg(long)]
     check: Vec<String>,
     /// Also test requests whose method may change data. Stored values
