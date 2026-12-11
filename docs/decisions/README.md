@@ -36,3 +36,4 @@ changes, add a new record that supersedes the old one.
 | [0028](0028-sharing-projects.md) | Sharing projects between testers | Accepted |
 | [0029](0029-dom-xss.md) | DOM-based cross-site scripting | Accepted |
 | [0030](0030-content-discovery.md) | Content discovery | Accepted |
+| [0031](0031-race-conditions.md) | Race conditions | Accepted |

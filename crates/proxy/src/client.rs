@@ -15,6 +15,7 @@ use krypton_tls::rustls::pki_types::ServerName;
 use thiserror::Error;
 use time::OffsetDateTime;
 use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::sync::Barrier;
 
 use crate::capture::{Capture, CapturedMessage};
 use crate::io::{read_head, relay_body};
@@ -226,16 +227,86 @@ impl Prepared {
             .await
             .map_err(|e| (None, e.message))?;
         let mut upstream = BufReader::new(stream);
-        let send_failed = |e: std::io::Error| (None, format!("sending the request failed: {e}"));
         upstream
             .get_mut()
             .write_all(&self.bytes)
             .await
             .map_err(send_failed)?;
         upstream.get_mut().flush().await.map_err(send_failed)?;
+        self.read_response(&mut upstream, options, response).await
+    }
 
+    /// Like [`Prepared::send`], but writes all of the request except its
+    /// last byte, waits at `barrier`, and only then writes that byte. With
+    /// every copy waiting at the same barrier, the requests complete at the
+    /// server as close together as the network allows. Every call reaches
+    /// the barrier once, even when it fails, so the others are not held.
+    async fn send_synced(&self, options: &ClientOptions, barrier: &Barrier) -> Sent {
+        let mut request = Capture::new(options.max_capture_bytes);
+        request.push(&self.bytes);
+        let mut response = Capture::new(options.max_capture_bytes);
+        let (split, last) = self.bytes.split_at(self.bytes.len().saturating_sub(1));
+        let ready = async {
+            let stream = self
+                .origin
+                .connect(options.connect_timeout, options.upstream.as_ref())
+                .await
+                .map_err(|e| (None, e.message))?;
+            let mut upstream = BufReader::new(stream);
+            upstream
+                .get_mut()
+                .write_all(split)
+                .await
+                .map_err(send_failed)?;
+            upstream.get_mut().flush().await.map_err(send_failed)?;
+            Ok::<_, (Option<u16>, String)>(upstream)
+        }
+        .await;
+        barrier.wait().await;
+        let started_at = OffsetDateTime::now_utc();
+        let clock = Instant::now();
+        let outcome = match ready {
+            Ok(mut upstream) => {
+                let written = async {
+                    upstream.get_mut().write_all(last).await?;
+                    upstream.get_mut().flush().await
+                }
+                .await;
+                match written {
+                    Ok(()) => {
+                        self.read_response(&mut upstream, options, &mut response)
+                            .await
+                    }
+                    Err(e) => Err(send_failed(e)),
+                }
+            }
+            Err(e) => Err(e),
+        };
+        let (status, error) = match outcome {
+            Ok(status) => (Some(status), None),
+            Err((status, message)) => (status, Some(message)),
+        };
+        Sent {
+            started_at,
+            duration: clock.elapsed(),
+            request: request.finish(),
+            response: (!response.is_empty()).then(|| response.finish()),
+            status,
+            error,
+        }
+    }
+
+    async fn read_response<S>(
+        &self,
+        upstream: &mut BufReader<S>,
+        options: &ClientOptions,
+        response: &mut Capture,
+    ) -> Result<u16, (Option<u16>, String)>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
         loop {
-            let head = read_head(&mut upstream, options.max_head_bytes, options.idle_timeout)
+            let head = read_head(upstream, options.max_head_bytes, options.idle_timeout)
                 .await
                 .map_err(|e| (None, format!("bad response: {e}")))?
                 .ok_or((
@@ -257,7 +328,7 @@ impl Prepared {
                 .framing(&self.method)
                 .map_err(|e| (Some(status), format!("bad response framing: {e}")))?;
             relay_body(
-                &mut upstream,
+                upstream,
                 &mut tokio::io::sink(),
                 framing,
                 response,
@@ -273,6 +344,23 @@ impl Prepared {
             return Ok(status);
         }
     }
+}
+
+fn send_failed(e: std::io::Error) -> (Option<u16>, String) {
+    (None, format!("sending the request failed: {e}"))
+}
+
+/// Sends every request at once for testing race conditions: each is
+/// written but for its last byte on a connection of its own, and the last
+/// bytes go out together. Results are in the order given.
+pub async fn send_together(requests: &[Prepared], options: &ClientOptions) -> Vec<Sent> {
+    let barrier = Barrier::new(requests.len());
+    futures_util::future::join_all(
+        requests
+            .iter()
+            .map(|request| request.send_synced(options, &barrier)),
+    )
+    .await
 }
 
 #[cfg(test)]

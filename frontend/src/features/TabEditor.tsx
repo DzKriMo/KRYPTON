@@ -91,6 +91,28 @@ export function TabEditor({
     }
   };
 
+  const [raceCount, setRaceCount] = useState(10);
+  const [raceSummary, setRaceSummary] = useState<string | null>(null);
+
+  const race = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.race(tab.target, tab.request, tab.raw, raceCount, tab.role, tab.parent);
+      const kinds = r.groups
+        .map((g) => `${g.count} x ${g.status ?? "no response"} (${g.length ?? 0} bytes)`)
+        .join(", ");
+      setRaceSummary(`${raceCount} copies released within ${r.spread_ms} ms: ${kinds}.`);
+      if (r.groups.length > 0) setResult(await api.getExchange(r.groups[0].example, false));
+      setComparing(false);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const startCompare = () => {
     setComparing(true);
     setComparison(null);
@@ -142,6 +164,23 @@ export function TabEditor({
             Variables
           </label>
           <RoleSelect value={tab.role} onChange={(role) => set({ role })} />
+          <input
+            className="narrower"
+            type="number"
+            min={2}
+            max={50}
+            value={raceCount}
+            onChange={(e) => setRaceCount(Number(e.target.value))}
+            aria-label="Copies"
+          />
+          <button
+            className="subtle"
+            onClick={() => void race()}
+            disabled={busy}
+            title="Send this many copies so they reach the server at the same moment, for race conditions"
+          >
+            Race
+          </button>
           <span className="grow" />
           <ViewToggle inspector={inspectRequest} onChange={setInspectRequest} />
           <select
@@ -158,6 +197,7 @@ export function TabEditor({
             ))}
           </select>
         </div>
+        {raceSummary && <div className="banner">{raceSummary}</div>}
         {tab.parent && <p className="muted small pad">Edited from exchange {tab.parent}</p>}
         {inspectRequest ? (
           <div className="editor scroll">

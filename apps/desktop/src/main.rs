@@ -54,6 +54,7 @@ fn main() {
             commands::remove_scope_rule,
             commands::check_url,
             commands::send_request,
+            commands::race,
             commands::replay,
             updates::check_for_update,
             updates::install_update,

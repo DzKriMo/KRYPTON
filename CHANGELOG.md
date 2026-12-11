@@ -7,6 +7,10 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Race conditions (ADR 0031): `krypton race` and the Race button in
+  Repeater send 2 to 50 copies of a request so they reach the server at
+  the same moment, each written but for its last byte until all are
+  ready. Every copy is recorded and responses are grouped.
 - Content discovery (ADR 0030): `krypton discover` requests names from a
   word list in a folder and the folders found in it, learns each
   folder's answer for a missing name first, and marks only answers that

@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 bytes.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 h2.workspace = true
 http.workspace = true
 krypton-http-model.workspace = true

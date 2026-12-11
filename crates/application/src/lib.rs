@@ -20,6 +20,7 @@ mod intercept;
 mod intruder;
 mod jobs;
 mod plugins;
+mod race;
 mod repeater;
 mod report;
 mod retention;
@@ -57,6 +58,7 @@ pub use krypton_proxy::{
 };
 pub use krypton_storage::{ResultOrder, ResultQuery};
 pub use plugins::PluginInfo;
+pub use race::{MAX_RACE, RaceGroup, RaceReport, RaceSpec};
 pub use repeater::{McpSendPolicy, SendRequest, default_client_options};
 pub use report::{
     REPORT_FORMAT, Redactor, Report, ReportEvidence, ReportFinding, ReportOptions, render_html,

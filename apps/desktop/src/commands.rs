@@ -291,6 +291,44 @@ pub async fn check_url(
 
 // Repeater -----------------------------------------------------------------
 
+/// Sends copies of a request so they reach the server together, for race
+/// conditions. Each copy is recorded; responses come back grouped.
+#[tauri::command]
+pub async fn race(
+    target: String,
+    request: String,
+    raw: bool,
+    count: u32,
+    role: Option<String>,
+    parent: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<krypton_application::RaceReport> {
+    let app = state.app()?;
+    let bytes = if raw {
+        request.into_bytes()
+    } else {
+        crlf_head(request.as_bytes())
+    };
+    let parent = parent
+        .filter(|p| !p.is_empty())
+        .map(|p| parse_id(&p))
+        .transpose()?;
+    let options = app.client_options().map_err(text)?;
+    app.race(
+        &ACTOR,
+        &krypton_application::RaceSpec {
+            target,
+            request: bytes,
+            count,
+            role,
+            parent,
+        },
+        &options,
+    )
+    .await
+    .map_err(text)
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn send_request(

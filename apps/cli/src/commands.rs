@@ -15,7 +15,7 @@ use krypton_tls::{CA_CERT_FILE, CA_KEY_FILE, CertificateAuthority, default_ca_di
 
 use crate::output::{audit_line, exchange_line, timestamp};
 use crate::{
-    ActionArg, AddRuleArgs, CaCommand, CaDir, PartArg, ProxyArgs, ScopeCommand, SendArgs,
+    ActionArg, AddRuleArgs, CaCommand, CaDir, PartArg, ProxyArgs, RaceArgs, ScopeCommand, SendArgs,
     SettingsCommand, SitemapCommand, TrafficCommand, VarsCommand,
 };
 
@@ -728,6 +728,67 @@ pub fn send(project: &Path, args: SendArgs) -> Result<()> {
         &options,
     ))?;
     print_exchange(&app, record.id, args.reveal)
+}
+
+pub fn race(project: &Path, args: RaceArgs) -> Result<()> {
+    let app = open(project)?;
+    let (target, request, parent) = match (&args.exchange, &args.target, &args.file) {
+        (Some(id), _, _) => {
+            let id = parse_exchange_id(id)?;
+            let record = app.exchange(id)?;
+            let message = app
+                .message(&Actor::Cli, id, MessagePart::Request, Redaction::Reveal)?
+                .context("that exchange has no stored request")?;
+            let scheme = if record.url.starts_with("https://") {
+                "https"
+            } else {
+                "http"
+            };
+            (
+                format!("{scheme}://{}:{}", record.host, record.port),
+                message.bytes,
+                Some(id),
+            )
+        }
+        (None, Some(target), Some(file)) => {
+            let bytes = std::fs::read(file)
+                .with_context(|| format!("could not read {}", file.display()))?;
+            (target.clone(), crlf_head(&bytes), None)
+        }
+        _ => bail!("give --exchange, or --target with -f"),
+    };
+    let options = app.client_options()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let report = runtime.block_on(app.race(
+        &Actor::Cli,
+        &krypton_application::RaceSpec {
+            target,
+            request,
+            count: args.count,
+            role: args.role,
+            parent,
+        },
+        &options,
+    ))?;
+    println!(
+        "Sent {} copies, released within {} ms. Kinds of response:",
+        report.exchanges.len(),
+        report.spread_ms
+    );
+    for group in &report.groups {
+        let status = group.status.map_or_else(|| "---".into(), |s| s.to_string());
+        let length = group.length.map_or_else(|| "-".into(), |l| l.to_string());
+        println!(
+            "  {:>3} x  status {status}, {length} bytes, e.g. {}",
+            group.count, group.example
+        );
+    }
+    if report.groups.len() > 1 {
+        println!(
+            "More than one kind of response: compare them to see whether more copies got through than should have."
+        );
+    }
+    Ok(())
 }
 
 pub fn replay(project: &Path, id: &str, reveal: bool) -> Result<()> {

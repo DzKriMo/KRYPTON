@@ -235,6 +235,66 @@ impl Krypton {
         }
     }
 
+    /// Stores a request KRYPTON sent and its response as an exchange, and
+    /// gives it to the site map and the passive checks.
+    pub(crate) fn record_sent(
+        &self,
+        prepared: &client::Prepared,
+        sent: &client::Sent,
+        source: Source,
+        job: Option<JobLink>,
+        parent: Option<ExchangeId>,
+    ) -> Result<ExchangeRecord, AppError> {
+        let url = prepared.url().to_string();
+        let store = self.store();
+        let request_blob = store.put_blob(&sent.request.bytes)?;
+        let response_blob = sent
+            .response
+            .as_ref()
+            .map(|r| store.put_blob(&r.bytes))
+            .transpose()?;
+        let record = ExchangeRecord {
+            id: ExchangeId::new(),
+            source,
+            method: prepared.method().to_string(),
+            url,
+            host: prepared.host().to_string(),
+            port: prepared.port(),
+            protocol: prepared.protocol().to_string(),
+            request_blob,
+            request_size: sent.request.total_len,
+            request_truncated: sent.request.truncated,
+            original_request_blob: None,
+            original_request_size: None,
+            response_blob,
+            response_size: sent.response.as_ref().map(|r| r.total_len),
+            response_truncated: sent.response.as_ref().is_some_and(|r| r.truncated),
+            original_response_blob: None,
+            original_response_size: None,
+            rewrites: Vec::new(),
+            job: job.map(|j| j.id),
+            status_code: sent.status,
+            started_at: sent.started_at,
+            duration_ms: Some(u64::try_from(sent.duration.as_millis()).unwrap_or(u64::MAX)),
+            in_scope: true,
+            error: sent.error.clone(),
+            parent,
+        };
+        store.insert_exchange(&record)?;
+        let view = ExchangeView {
+            exchange: record.id,
+            method: &record.method,
+            url: &record.url,
+            at: record.started_at,
+            status: record.status_code,
+            request: &sent.request.bytes,
+            response: sent.response.as_ref().map(|r| r.bytes.as_slice()),
+        };
+        sitemap::index(store, &view);
+        scanner::passive(store, self.plugin_host(), &view);
+        Ok(record)
+    }
+
     /// One send with no role handling.
     pub(crate) async fn send_once(
         &self,
@@ -274,53 +334,8 @@ impl Krypton {
 
         let decision = self.check_send(actor, &action, &url)?;
         let sent = prepared.send(options).await;
-
+        let record = self.record_sent(&prepared, &sent, source, job, request.parent)?;
         let store = self.store();
-        let request_blob = store.put_blob(&sent.request.bytes)?;
-        let response_blob = sent
-            .response
-            .as_ref()
-            .map(|r| store.put_blob(&r.bytes))
-            .transpose()?;
-        let record = ExchangeRecord {
-            id: ExchangeId::new(),
-            source,
-            method: prepared.method().to_string(),
-            url: url.clone(),
-            host: prepared.host().to_string(),
-            port: prepared.port(),
-            protocol: prepared.protocol().to_string(),
-            request_blob,
-            request_size: sent.request.total_len,
-            request_truncated: sent.request.truncated,
-            original_request_blob: None,
-            original_request_size: None,
-            response_blob,
-            response_size: sent.response.as_ref().map(|r| r.total_len),
-            response_truncated: sent.response.as_ref().is_some_and(|r| r.truncated),
-            original_response_blob: None,
-            original_response_size: None,
-            rewrites: Vec::new(),
-            job: job.map(|j| j.id),
-            status_code: sent.status,
-            started_at: sent.started_at,
-            duration_ms: Some(u64::try_from(sent.duration.as_millis()).unwrap_or(u64::MAX)),
-            in_scope: true,
-            error: sent.error.clone(),
-            parent: request.parent,
-        };
-        store.insert_exchange(&record)?;
-        let view = ExchangeView {
-            exchange: record.id,
-            method: &record.method,
-            url: &record.url,
-            at: record.started_at,
-            status: record.status_code,
-            request: &sent.request.bytes,
-            response: sent.response.as_ref().map(|r| r.bytes.as_slice()),
-        };
-        sitemap::index(store, &view);
-        scanner::passive(store, self.plugin_host(), &view);
 
         if let Some(tab) = request.tab {
             store.add_repeater_send(tab, record.id)?;

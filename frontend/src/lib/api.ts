@@ -617,6 +617,12 @@ export const api = {
   ) =>
     invoke<ExchangeDetail>("send_request", { target, request, parent, raw, tab, useVariables, role }),
 
+  race: (target: string, request: string, raw: boolean, count: number, role: string | null, parent: string | null) =>
+    invoke<{
+      spread_ms: number;
+      groups: { status: number | null; length: number | null; count: number; example: string }[];
+    }>("race", { target, request, raw, count, role, parent }),
+
   findings: (minSeverity: string, status: string, host: string) =>
     invoke<Finding[]>("findings", { minSeverity, status, host }),
   markFinding: (id: string, status: FindingStatus) => invoke<Finding>("mark_finding", { id, status }),

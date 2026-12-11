@@ -95,6 +95,11 @@ enum Command {
     Sitemap(SitemapCommand),
     /// Send a request (Repeater). The target must be in scope.
     Send(SendArgs),
+    /// Send copies of a request so they reach the server at the same
+    /// moment, to test race conditions such as a code redeemed twice. Each
+    /// copy is written but for its last byte, then the last bytes go out
+    /// together. Responses are grouped by status and length.
+    Race(RaceArgs),
     /// Fill a request template's positions with payloads and send every
     /// request as a job. Positions are marked with pairs of §.
     Intruder(IntruderArgs),
@@ -820,6 +825,26 @@ struct SendArgs {
     reveal: bool,
 }
 
+#[derive(Args)]
+struct RaceArgs {
+    /// A captured exchange whose request to send. Its stored request is
+    /// read, which is audited.
+    #[arg(long, value_name = "ID", conflicts_with_all = ["target", "file"])]
+    exchange: Option<String>,
+    /// Where to send a request from a file: scheme://host[:port].
+    #[arg(long, requires = "file")]
+    target: Option<String>,
+    /// File holding the raw request.
+    #[arg(long, short = 'f')]
+    file: Option<PathBuf>,
+    /// How many copies, 2 to 50.
+    #[arg(long, default_value_t = 10)]
+    count: u32,
+    /// Send with this role's headers and session.
+    #[arg(long)]
+    role: Option<String>,
+}
+
 #[derive(Subcommand)]
 enum AssessCommand {
     /// Run an assessment file into a new project.
@@ -1212,6 +1237,7 @@ fn main() -> anyhow::Result<()> {
         Command::Rules(cmd) => rules::run(&cli.project, cmd),
         Command::Sitemap(cmd) => commands::sitemap(&cli.project, cmd),
         Command::Send(args) => commands::send(&cli.project, args),
+        Command::Race(args) => commands::race(&cli.project, args),
         Command::Intruder(args) => jobs::intruder(&cli.project, args),
         Command::Crawl(args) => jobs::crawl(&cli.project, args),
         Command::Browse(args) => jobs::browse(&cli.project, args),
