@@ -52,7 +52,10 @@ After these changes, the same measurement:
 | - | - | - | - |
 | KRYPTON, recording | 1,087 | 10 ms | 0 |
 
-with a peak of 20 MB of memory. Every request is recorded with its site
+with a peak of 20 MB of memory. Burp Suite Community 2026.4.3 measured
+the same way passed 151 requests a second, with a median of 31 ms, a
+99th percentile of about 3 seconds and 0.8 to 1.3 GB of memory, while
+keeping its history in memory and running no checks (`bench/README.md`). Every request is recorded with its site
 map entry and passive checks. Recording is still the limit: one
 writer thread spends about 0.85 ms on each exchange.
 

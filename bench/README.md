@@ -205,6 +205,37 @@ left:
 Two flaws earlier lists had were removed because the images do not have
 them (see the limits below).
 
+## Speed
+
+`bench/perf` measures a proxy: a local origin that answers a 1 KiB page,
+and 20 workers sending 20,000 GET requests through the proxy on
+kept-alive connections, after 500 to warm up. Run on 11 December 2026 on
+Windows 11, KRYPTON from `main`, against Burp Suite Community Edition
+2026.4.3 with its bundled Java, interception off, both on loopback.
+
+| Proxy | Requests per second | Median | 95th percentile | 99th percentile | Peak memory | CPU for the run |
+| ----- | ------------------- | ------ | --------------- | --------------- | ----------- | --------------- |
+| Straight to the origin | 35,339 | 0.52 ms | 0.98 ms | 1.33 ms | | |
+| KRYPTON, recording and checking | 989 to 1,087 | 10 to 11 ms | 71 to 76 ms | 87 to 89 ms | 20 MB | 23 s |
+| Burp Suite Community | 151 | 31 ms | 42 to 45 ms | 3,075 to 3,087 ms | 807 MB to 1.3 GB | 274 to 315 s |
+
+Each was run twice; the ranges are the two runs. No request failed
+in either. KRYPTON wrote every request to its project on disk, added it
+to the site map and ran the passive checks on it; Burp Community keeps
+its history in a temporary project and has no scanner, so it was doing
+less work per request. KRYPTON's proxy alone, recording nothing, passes
+19,592 requests a second.
+
+What this does not show: browsing a real site, large bodies, HTTPS
+interception, or Burp Professional. The tool and the method are here to
+run those too:
+
+```sh
+cd bench/perf && cargo build --release
+target/release/krypton-perf origin 19001 &
+target/release/krypton-perf load 127.0.0.1:<proxy port> 19001 20000 20
+```
+
 ## Running it
 
 Needs Docker, curl, Python 3 and bash (Git Bash on Windows).

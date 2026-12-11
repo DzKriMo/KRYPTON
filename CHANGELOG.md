@@ -8,6 +8,9 @@ All notable changes are recorded here. The format follows
 ### Added
 
 - `bench/perf` measures the proxy's throughput and latency (ADR 0034).
+  Against Burp Suite Community on the same machine: 989 to 1,087
+  requests a second recording every one, against 151, in 20 MB against
+  0.8 to 1.3 GB.
 - HTTP/2 single-packet races: `krypton race --http2` and the HTTP/2 box
   in Repeater send every copy as a stream on one connection and release
   the final frames together.
