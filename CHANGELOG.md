@@ -166,6 +166,12 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- A DOM check probe that runs is reported as reflected cross-site
+  scripting, confirmed in a browser, when the server's own response
+  carries it; `dom-xss` is kept for pages that build it from the
+  address.
+- The benchmark runs the DOM check, and DVWA's role logs in by itself
+  with a first request for the CSRF token.
 - Input reflected in a JSON body that is served as HTML is reported as
   the low `json-as-html` finding, not as cross-site scripting, since
   another site cannot send that body without a preflight.

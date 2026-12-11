@@ -16,14 +16,8 @@ start() {
     curl -s -c "$jar" -b "$jar" -o /dev/null \
         -d "create_db=Create+%2F+Reset+Database&user_token=$(token_from "$TARGET/setup.php")" \
         "$TARGET/setup.php"
-    # The login form carries a CSRF token, which a single-request login
-    # macro cannot fetch first, so the role gets a session made here.
-    curl -s -c "$jar" -b "$jar" -o /dev/null \
-        -d "username=admin&password=password&Login=Login&user_token=$(token_from "$TARGET/login.php")" \
-        "$TARGET/login.php"
-    session=$(awk '$6 == "PHPSESSID" { print $7 }' "$jar")
-    ROLE_FILE=$(mktemp)
-    printf '{"name":"user","headers":["Cookie: PHPSESSID=%s; security=low"]}\n' "$session" >"$ROLE_FILE"
+    # The role's login fetches the login page first for its CSRF token
+    # (role.json), so nothing more is needed here.
 }
 
 stop() {

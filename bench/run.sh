@@ -86,8 +86,11 @@ done
 
 echo "== scanning"
 start_time=$(date +%s)
+# The DOM check needs a Chrome or Edge; NO_DOM skips it.
+dom=(--dom)
+[ -n "${NO_DOM:-}" ] && dom=()
 "$krypton" scan --host "${SCAN_HOST:-127.0.0.1}" --limit 5000 --include-unsafe "${role[@]}" \
-    --rate "${RATE:-20}" --concurrency "${CONCURRENCY:-4}" --max 100000 | tee scan.log
+    "${dom[@]}" --rate "${RATE:-20}" --concurrency "${CONCURRENCY:-4}" --max 100000 | tee scan.log
 echo "scan took $(($(date +%s) - start_time)) s" | tee -a scan.log
 
 "$krypton" findings list --json --limit 1000 >findings.json

@@ -1,0 +1,12 @@
+{
+  "name": "user",
+  "login": {
+    "target": "http://127.0.0.1:13001",
+    "prepare": "GET /login.php HTTP/1.1\nHost: 127.0.0.1:13001\n\n",
+    "request": "POST /login.php HTTP/1.1\nHost: 127.0.0.1:13001\nContent-Type: application/x-www-form-urlencoded\nContent-Length: 0\n\nusername=admin&password=password&Login=Login&user_token={{token}}"
+  },
+  "extract": [
+    { "name": "token", "from": { "kind": "body", "pattern": "user_token' value='([^']+)'" } }
+  ],
+  "relogin": { "statuses": [401], "body_match": "Location: login\\.php" }
+}

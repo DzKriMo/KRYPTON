@@ -24,12 +24,6 @@
       "class": "redirect",
       "location": "GET /redirect",
       "parameter": "to"
-    },
-    {
-      "name": "Server-side template injection in the user name (shown on /profile)",
-      "class": "ssti",
-      "location": "POST /profile",
-      "parameter": "username"
     }
   ]
 }

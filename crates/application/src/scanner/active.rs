@@ -618,8 +618,12 @@ enum JwtStep {
     /// `alg: none` and no signature.
     NoneAlg,
     /// Something that is not a token at all, to show the request needs
-    /// one; `after` is what was accepted.
-    Garbage { none: bool },
+    /// one. `none` says which changed token was accepted, and `accepted`
+    /// the exchange that showed it.
+    Garbage {
+        none: bool,
+        accepted: Option<ExchangeId>,
+    },
 }
 
 struct Probe {
@@ -1834,13 +1838,28 @@ impl JobWork for ScanWork {
                     );
                 match step {
                     JwtStep::BadSignature if accepted => {
-                        self.follow(&probe, Step::Jwt(JwtStep::Garbage { none: false }));
+                        self.follow(
+                            &probe,
+                            Step::Jwt(JwtStep::Garbage {
+                                none: false,
+                                accepted: exchange,
+                            }),
+                        );
                     }
                     JwtStep::BadSignature => self.follow(&probe, Step::Jwt(JwtStep::NoneAlg)),
                     JwtStep::NoneAlg if accepted => {
-                        self.follow(&probe, Step::Jwt(JwtStep::Garbage { none: true }));
+                        self.follow(
+                            &probe,
+                            Step::Jwt(JwtStep::Garbage {
+                                none: true,
+                                accepted: exchange,
+                            }),
+                        );
                     }
-                    JwtStep::Garbage { none } if !accepted => {
+                    JwtStep::Garbage {
+                        none,
+                        accepted: accepted_by,
+                    } if !accepted => {
                         let (title, description) = if none {
                             (
                                 "JWT with alg none accepted",
@@ -1871,7 +1890,18 @@ impl JobWork for ScanWork {
                                 look_for: "Compare the responses to the changed token, to the \
                                 original, and to a request with no valid token."
                                     .into(),
-                                evidence: vec![(exchange, "request", value.clone())],
+                                evidence: vec![
+                                    (
+                                        accepted_by,
+                                        "response",
+                                        if none {
+                                            "accepted with alg none and no signature".into()
+                                        } else {
+                                            "accepted with its signature changed".into()
+                                        },
+                                    ),
+                                    (exchange, "response", format!("refused with {value}")),
+                                ],
                             },
                         );
                     }

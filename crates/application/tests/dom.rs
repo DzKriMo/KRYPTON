@@ -34,6 +34,7 @@ fn page(path: &str) -> &'static str {
         "/writes" => WRITES,
         "/safe" => SAFE,
         "/hash" => HASH,
+        "/echo" => "<!doctype html><p>Hello ann</p>",
         _ => "",
     }
 }
@@ -54,16 +55,25 @@ async fn serve() -> u16 {
                 }
                 let head = String::from_utf8_lossy(&received);
                 let target = head.split(' ').nth(1).unwrap_or("/").to_string();
-                let path = target
+                let path_and_query = target
                     .rsplit_once("://")
                     .map_or(target.as_str(), |(_, rest)| {
                         rest.find('/').map_or("/", |i| &rest[i..])
                     })
-                    .split('?')
-                    .next()
-                    .unwrap_or("/")
                     .to_string();
-                let body = page(&path);
+                let (path, query) = path_and_query
+                    .split_once('?')
+                    .unwrap_or((path_and_query.as_str(), ""));
+                let body = if path == "/echo" {
+                    // The server writes the parameter into the page itself.
+                    let name = url::form_urlencoded::parse(query.as_bytes())
+                        .find(|(k, _)| k == "name")
+                        .map(|(_, v)| v.into_owned())
+                        .unwrap_or_default();
+                    format!("<!doctype html><p>Hello {name}</p>")
+                } else {
+                    page(path).to_string()
+                };
                 let reply = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
@@ -134,6 +144,7 @@ async fn only_probes_that_run_are_reported() {
         capture(&app, port, "/writes?name=ann"),
         capture(&app, port, "/safe?name=ann"),
         capture(&app, port, "/hash"),
+        capture(&app, port, "/echo?name=ann"),
     ];
     let spec = DomScanSpec {
         exchanges,
@@ -147,15 +158,22 @@ async fn only_probes_that_run_are_reported() {
         "agents cannot start a browser"
     );
     let report = app.dom_scan(&Actor::Cli, &spec).await.expect("dom scan");
-    assert_eq!(report.pages, 3, "{report:?}");
+    assert_eq!(report.pages, 4, "{report:?}");
 
     let mut found: Vec<String> = app
         .findings(&FindingQuery::default())
         .expect("findings")
         .into_iter()
-        .filter(|f| f.check == "dom-xss")
-        .map(|f| format!("{} {}", f.location, f.detail))
+        .filter(|f| f.check.ends_with("xss"))
+        .map(|f| format!("{} {} {}", f.check, f.location, f.detail))
         .collect();
     found.sort();
-    assert_eq!(found, ["GET /hash fragment:", "GET /writes query:name"]);
+    assert_eq!(
+        found,
+        [
+            "dom-xss GET /hash fragment:",
+            "dom-xss GET /writes query:name",
+            "reflected-xss GET /echo query:name"
+        ]
+    );
 }

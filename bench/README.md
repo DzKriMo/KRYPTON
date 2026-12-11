@@ -22,7 +22,8 @@ numbers.
    KRYPTON callback server on this machine (ADR 0020), which the
    target's containers reach as `host.docker.internal`.
 2. Create a project with only the target in scope, and a role that logs
-   in as our user.
+   in as our user. DVWA's login form carries a CSRF token, so its role
+   fetches the login page first (`prepare` in `dvwa/role.json`).
 3. Crawl from the root, logged in, three links deep.
 4. Send a fixed list of requests (`<target>/requests/*.http`): what a
    tester's proxy would capture while clicking through the application
@@ -31,7 +32,9 @@ numbers.
    anyway.
 5. Run an active scan of every in-scope request in history, all checks,
    methods that change data included, as the role, at 20 requests a
-   second.
+   second. After its probes the scan leaves stored values in requests
+   that change data and fetches pages again to find them, and then
+   opens the GET pages in a headless Edge with DOM probes (`--dom`).
 6. Score the findings with `score.py` against `<target>/expected.json`.
 
 ### What counts
@@ -59,58 +62,66 @@ like) are listed but not scored.
 
 ## Results
 
-Run on 6 December 2026 on Windows 11 with Docker Desktop 29.2, KRYPTON
-from `main`.
+Run on 11 December 2026 on Windows 11 with Docker Desktop 4.59, KRYPTON
+from `main`, with every check, stored values and the DOM check on.
 
 | Target | Known flaws | Found | False positives | Requests in scan | Scan time |
 | ------ | ----------- | ----- | --------------- | ---------------- | --------- |
-| Juice Shop | 5 | 3 | 0 | 201 | 30 s |
-| DVWA | 9 | 8 | 0 | 562 | 150 s |
-| crAPI | 2 | 2 | 0 | 394 | 87 s |
-| Invicti REST API | 7 | 7 | 0 | 723 | 666 s |
-| **All** | **23** | **20** | **0** | | |
+| Juice Shop | 4 | 4 | 0 | 3203 | 552 s |
+| DVWA | 12 | 12 | 0 | 1750 | 461 s |
+| crAPI | 4 | 4 | 0 | 1551 | 339 s |
+| Invicti REST API | 7 | 7 | 0 | 746 | 515 s |
+| **All** | **27** | **27** | **0** | | |
 
 The Invicti REST API is on the internet, not in Docker, so it is run at
-5 requests a second with no callback server, which it cannot reach. Its
-row is from 11 December 2026, after stored values were added to the
-scanner; the site answered slowly that day, about 3 seconds a request,
-which is most of the scan time. The other three were last run on 7
-December, before that change.
+5 requests a second with no callback server, which it cannot reach.
+
+Scans now send several times more requests than in the first runs:
+stored values are left in every request that changes data and every page
+is fetched again after each of five rounds, and time-based probes wait
+seconds when they hit. The scan times above include that and the browser
+check.
 
 ### Juice Shop
 
 | Known flaw | Where | Found by |
 | ---------- | ----- | -------- |
 | SQL injection in product search | `GET /rest/products/search` `q` | sql-injection-error (firm) |
-| SQL injection in login | `POST /rest/user/login` `email` | sql-injection-error (firm) |
+| SQL injection in login | `POST /rest/user/login` `email` | sql-injection-error, sql-injection-boolean (firm) |
 | Server-side request forgery in profile image URL | `POST /profile/image/url` `imageUrl` | ssrf (certain) |
-| Open redirect with an allow-list bypass | `GET /redirect` `to` | missed |
-| Template injection in the user name, shown on `/profile` | `POST /profile` `username` | missed |
+| Open redirect with an allow-list bypass | `GET /redirect` `to` | open-redirect (certain) |
 
 The redirect only follows addresses that contain an allowed URL
-somewhere in them; KRYPTON's probe does not try that bypass. The
-template injection is stored: the name is evaluated when another page
-shows it, and KRYPTON only reads the response to the probe itself.
+somewhere in them; the probe that puts the captured address in the
+query of KRYPTON's own gets past that. The template injection in the
+user name that earlier lists had is not there to find in this image (see
+the limits below).
 
 ### DVWA
 
 | Known flaw | Where | Found by |
 | ---------- | ----- | -------- |
 | SQL injection | `GET /vulnerabilities/sqli/` `id` | sql-injection-error (firm) |
-| Blind SQL injection | `GET /vulnerabilities/sqli_blind/` `id` | sql-injection-boolean (firm) |
+| Blind SQL injection | `GET /vulnerabilities/sqli_blind/` `id` | sql-injection-time (firm) |
 | SQL injection in the brute force login | `GET /vulnerabilities/brute/` `username` | sql-injection-error (firm) |
-| Reflected cross-site scripting | `GET /vulnerabilities/xss_r/` `name` | reflected-xss (firm) |
-| DOM cross-site scripting | `GET /vulnerabilities/xss_d/` `default` | missed |
-| Stored cross-site scripting, name | `POST /vulnerabilities/xss_s/` `txtName` | reflected-xss (firm) |
-| Stored cross-site scripting, message | `POST /vulnerabilities/xss_s/` `mtxMessage` | reflected-xss (firm) |
+| Reflected cross-site scripting | `GET /vulnerabilities/xss_r/` `name` | reflected-xss (certain, run in a browser) |
+| DOM cross-site scripting | `GET /vulnerabilities/xss_d/` `default` | dom-xss (certain) |
+| DOM cross-site scripting through the fragment | `GET /vulnerabilities/xss_d/` (fragment) | dom-xss (certain) |
+| Stored cross-site scripting, name | `POST /vulnerabilities/xss_s/` `txtName` | stored-xss, reflected-xss (firm) |
+| Stored cross-site scripting, message | `POST /vulnerabilities/xss_s/` `mtxMessage` | stored-xss, reflected-xss (firm) |
+| Cross-site scripting through the SQL error | `GET /vulnerabilities/sqli/` `id` | reflected-xss (certain, run in a browser) |
+| Cross-site scripting through the SQL error, brute force login | `GET /vulnerabilities/brute/` `username` | reflected-xss (certain, run in a browser) |
 | Local file inclusion | `GET /vulnerabilities/fi/` `page` | path-traversal (certain) |
 | OS command injection | `POST /vulnerabilities/exec/` `ip` | command-injection (certain) |
 
-The DOM cross-site scripting happens in the page's script, which
-KRYPTON does not run. The guestbook shows new entries in the response to
-the post, so its stored cross-site scripting is found as reflected.
-Remote file inclusion is not on the list: this image has
-`allow_url_include` off, so it is not there to find.
+Three of these were not on our first list. The DOM page's script reads
+the whole address, fragment included, so a probe after `#` runs too. The
+SQL injection and brute force pages print the database's error message
+unencoded, and the error repeats the part of the value after the quote,
+so a tag there runs. Each was checked by hand and added. The blind SQL
+injection page sleeps for a random time on its own when no user is
+found; the time-based check's three delays kept that from being reported
+for the wrong database.
 
 ### crAPI
 
@@ -118,10 +129,16 @@ Remote file inclusion is not on the list: this image has
 | ---------- | ----- | -------- |
 | Server-side request forgery in contact mechanic | `POST /workshop/api/merchant/contact_mechanic` `mechanic_api` | ssrf (certain) |
 | SQL injection in apply coupon | `POST /workshop/api/shop/apply_coupon` `coupon_code` | sql-injection-error (tentative) |
+| Unsigned JWT accepted, workshop | `GET /workshop/api/shop/orders/all` `Authorization` | jwt-signature (firm) |
+| Unsigned JWT accepted, community | `GET /community/api/v2/community/posts/recent` `Authorization` | jwt-signature (firm) |
 
 The coupon endpoint answers a quote with a bare 500 page and no database
 message, so the finding is tentative: one and three quotes break it, two
-do not.
+do not. The workshop and community services refuse a token whose
+signature was changed but accept one with `alg: none` and no signature,
+and refuse a request with no valid token: anyone can write a token for
+any user. This is one of crAPI's documented challenges; it was checked
+by hand and added to the list.
 
 ### Invicti REST API
 
@@ -175,6 +192,19 @@ three it should not have:
 | Three reflected cross-site scripting reports in JSON bodies | A JSON body cannot be sent from another site without a preflight | Reported as the low `json-as-html` finding instead |
 | A false SQL injection in `user_id`, seen when DNS failed for a few minutes | The probe with two quotes failed, and its empty answer read as the error going away | Probes that fail or come back empty are not evidence, and a request that cannot connect is tried once more after two seconds |
 
+The second round of work, on 11 December, closed the misses that were
+left:
+
+| Miss | Cause | Fix |
+| ---- | ----- | --- |
+| Juice Shop open redirect | Only a plain address was tried | Redirect probes that get past prefix and substring allow lists |
+| DVWA DOM cross-site scripting | KRYPTON did not run the page's script | The DOM check in a headless browser (ADR 0029) |
+| Stored cross-site scripting reported only as reflected | Only the response to the probe was read | Stored values and pages fetched again |
+| DVWA's role needed a session made by the script | A role's login was one request | A first request that fetches the login page and its token |
+
+Two flaws earlier lists had were removed because the images do not have
+them (see the limits below).
+
 ## Running it
 
 Needs Docker, curl, Python 3 and bash (Git Bash on Windows).
@@ -194,7 +224,7 @@ lasts; `OAST_PORT` changes it.
 
 ## Limits of this benchmark
 
-- Four applications, twenty-three flaws. It shows what works and what does
+- Four applications, twenty-seven flaws. It shows what works and what does
   not, not a rate to expect on other software.
 - The lists are ours. They follow each project's own documentation of
   its flaws, limited to KRYPTON's classes; another reviewer could draw
@@ -202,9 +232,11 @@ lasts; `OAST_PORT` changes it.
 - The browsing requests were written by the people who wrote KRYPTON's
   checks. They are the ordinary use of each page, with no attack in
   them, but they do decide which parameters the scanner sees.
-- DVWA's login needs a token from the login page first, which a role's
-  single login request cannot fetch, so the script logs in and gives the
-  role the session cookie.
+- Two flaws in the images used are left off the lists because the
+  images turn them off: DVWA's remote file inclusion
+  (`allow_url_include` is off) and Juice Shop's template injection in
+  the user name (its challenge is disabled when it runs in Docker; a
+  name like `#{7*7}` is shown as written).
 - The Invicti REST API is shared and online, so others' test data can
   change its answers between runs, and the network between here and it
   is part of the result. Its sibling sites `testphp.vulnweb.com` and
