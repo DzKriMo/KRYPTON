@@ -240,6 +240,29 @@ pub struct ScanSpec {
     pub role: Option<String>,
 }
 
+/// What a content discovery job looks for (ADR 0030).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverSpec {
+    /// The folder to start in, such as `https://app.test/`.
+    pub base: String,
+    /// Names to try; empty uses the built-in list.
+    #[serde(default)]
+    pub words: Vec<String>,
+    /// Extensions to try each name with as well, without the dot.
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// How many levels into folders it finds to go.
+    #[serde(default = "default_discover_depth")]
+    pub max_depth: u32,
+    /// Send every request as this role (ADR 0016).
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
+fn default_discover_depth() -> u32 {
+    2
+}
+
 /// Requests to send again as other roles (ADR 0017).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AccessSpec {

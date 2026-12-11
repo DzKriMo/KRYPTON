@@ -35,3 +35,4 @@ changes, add a new record that supersedes the old one.
 | [0027](0027-browser-crawling.md) | Crawling with a headless browser | Accepted |
 | [0028](0028-sharing-projects.md) | Sharing projects between testers | Accepted |
 | [0029](0029-dom-xss.md) | DOM-based cross-site scripting | Accepted |
+| [0030](0030-content-discovery.md) | Content discovery | Accepted |

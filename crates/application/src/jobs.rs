@@ -70,7 +70,7 @@ pub(crate) trait JobWork: Send {
     fn inspector(&self) -> Inspector;
     /// Called with each response that came back, in order of arrival,
     /// with its result (which names the exchange it was recorded as).
-    fn finished(&mut self, _result: &JobResult, _url: &str, _response: &[u8]) {}
+    fn finished(&mut self, _result: &mut JobResult, _url: &str, _response: &[u8]) {}
 }
 
 /// Everything the engine needs to start a job.
@@ -362,7 +362,7 @@ async fn drive(
                 });
             }
             Some(joined) = in_flight.join_next(), if !in_flight.is_empty() => {
-                let (result, response) =
+                let (mut result, response) =
                     joined.map_err(|e| AppError::Invalid(format!("a send failed: {e}")))?;
                 done += 1;
                 if result.error.is_some() {
@@ -371,7 +371,7 @@ async fn drive(
                 // Work hears about every send, even one refused before it
                 // left, so it never waits on an answer that will not come.
                 let (url, bytes) = response.unwrap_or_default();
-                work.finished(&result, &url, &bytes);
+                work.finished(&mut result, &url, &bytes);
                 store.insert_job_result(id, &result)?;
                 store.job_progress(id, work.total().min(max), done, errors)?;
             }

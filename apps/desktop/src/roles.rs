@@ -99,7 +99,11 @@ pub async fn role_login_from(
         // A first request set up before is kept with the new login.
         Ok(role) => RoleDefinition {
             login: Some(LoginMacro {
-                prepare: role.definition.login.as_ref().and_then(|l| l.prepare.clone()),
+                prepare: role
+                    .definition
+                    .login
+                    .as_ref()
+                    .and_then(|l| l.prepare.clone()),
                 ..login
             }),
             ..role.definition

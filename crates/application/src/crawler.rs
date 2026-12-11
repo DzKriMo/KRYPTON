@@ -342,7 +342,7 @@ impl JobWork for CrawlWork {
         Arc::new(|_| (Vec::new(), Vec::new()))
     }
 
-    fn finished(&mut self, _result: &JobResult, url: &str, response: &[u8]) {
+    fn finished(&mut self, _result: &mut JobResult, url: &str, response: &[u8]) {
         let Ok(base) = Url::parse(url) else {
             return;
         };

@@ -11,6 +11,7 @@ mod browser;
 mod capture;
 mod crawler;
 mod diff;
+mod discover;
 mod dom;
 mod export;
 mod holds;

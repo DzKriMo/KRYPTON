@@ -234,3 +234,48 @@ pub async fn browse(
     };
     state.app()?.browse(&ACTOR, &spec).await.map_err(text)
 }
+
+/// Starts content discovery; it runs in the background.
+#[tauri::command]
+pub async fn start_discover(
+    name: String,
+    spec: krypton_domain::DiscoverSpec,
+    limits: JobLimits,
+    state: State<'_, AppState>,
+) -> Result<JobRecord> {
+    let app = state.app()?;
+    let options = app.client_options().map_err(text)?;
+    let job = app
+        .start_discover(&ACTOR, &name, &spec, limits, options)
+        .map_err(text)?;
+    let record = job.record().clone();
+    let id = record.id;
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = job.run().await {
+            tracing::warn!("job {id} failed: {e}");
+        }
+    });
+    Ok(record)
+}
+
+/// Opens captured pages in a headless browser with probes in their query
+/// and fragment, for DOM-based cross-site scripting.
+#[tauri::command]
+pub async fn dom_scan(
+    exchanges: Vec<String>,
+    role: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<krypton_application::DomScanReport> {
+    let exchanges = exchanges
+        .iter()
+        .map(|id| crate::commands::parse_id(id))
+        .collect::<Result<Vec<_>>>()?;
+    let spec = krypton_application::DomScanSpec {
+        exchanges,
+        role,
+        browser: None,
+        settle: std::time::Duration::from_millis(500),
+        max_requests: 5000,
+    };
+    state.app()?.dom_scan(&ACTOR, &spec).await.map_err(text)
+}

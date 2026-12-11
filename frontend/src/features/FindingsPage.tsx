@@ -127,6 +127,28 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
     }
   };
 
+  const [checkingDom, setCheckingDom] = useState(false);
+
+  const domScan = async () => {
+    setCheckingDom(true);
+    setNote("A headless browser is opening the pages with probes; this takes a while per page.");
+    try {
+      const requests = await api.candidateRequests(scanHost.trim(), scanUrl.trim(), 200, false);
+      const r = await api.domScan(
+        requests.map((q) => q.id),
+        role,
+      );
+      setNote(`Opened ${r.pages} pages ${r.loads} times; ${r.findings} DOM cross-site scripting findings.`);
+      setError(null);
+      load();
+    } catch (e) {
+      setNote(null);
+      setError(errorText(e));
+    } finally {
+      setCheckingDom(false);
+    }
+  };
+
   const [reportFormat, setReportFormat] = useState<"md" | "html" | "json">("html");
   const [withMessages, setWithMessages] = useState(false);
 
@@ -212,6 +234,14 @@ export function FindingsPage({ onOpenExchange }: { onOpenExchange: (id: string) 
             title="Sends attack probes to in-scope requests from history"
           >
             Start
+          </button>
+          <button
+            className="subtle"
+            onClick={() => void domScan()}
+            disabled={checkingDom}
+            title="Opens the GET pages in a headless Chrome or Edge with probes in the query and fragment, for DOM-based cross-site scripting"
+          >
+            {checkingDom ? "Checking..." : "Check DOM"}
           </button>
           {job && (
             <>

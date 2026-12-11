@@ -105,6 +105,10 @@ enum Command {
     /// links and API calls in JavaScript. Requests go through a KRYPTON
     /// proxy and are recorded; out-of-scope ones are blocked.
     Browse(BrowseArgs),
+    /// Look for files and folders nothing links to, from a word list, in a
+    /// folder and the folders found in it. Each folder's answer for a
+    /// missing name is learned first, so only answers that differ count.
+    Discover(DiscoverArgs),
     /// Send captured requests again as other roles and with no
     /// credentials, and compare what each gets back.
     #[command(subcommand)]
@@ -909,6 +913,37 @@ enum HistoryCommand {
 }
 
 #[derive(Args)]
+struct DiscoverArgs {
+    /// The folder to start in, such as https://app.test/. Must be in scope.
+    #[arg(long)]
+    base: String,
+    /// A file of names, one per line. Defaults to a built-in list of
+    /// admin areas, configuration and backup files, version control and
+    /// API documents.
+    #[arg(long)]
+    wordlist: Option<PathBuf>,
+    /// Also try each name with this extension, such as php or bak.
+    /// Repeatable.
+    #[arg(long = "ext")]
+    extensions: Vec<String>,
+    /// How many levels into found folders to go.
+    #[arg(long, default_value_t = 2)]
+    depth: u32,
+    /// Send as this role.
+    #[arg(long)]
+    role: Option<String>,
+    /// Requests per second (at most 50).
+    #[arg(long)]
+    rate: Option<f64>,
+    /// Requests in flight at once (at most 20).
+    #[arg(long)]
+    concurrency: Option<u32>,
+    /// Stop after this many requests (at most 100000).
+    #[arg(long)]
+    max: Option<u64>,
+}
+
+#[derive(Args)]
 struct BrowseArgs {
     /// A URL to start from. Repeatable. Each must be in scope.
     #[arg(long, required = true)]
@@ -1183,6 +1218,7 @@ fn main() -> anyhow::Result<()> {
         Command::Roles(cmd) => roles::run(&cli.project, cmd),
         Command::Findings(cmd) => findings::run(&cli.project, cmd),
         Command::Scan(args) => jobs::scan(&cli.project, args),
+        Command::Discover(args) => jobs::discover(&cli.project, args),
         Command::Oast(cmd) => oast::run(&cli.project, cmd),
         Command::Plans(cmd) => agent::plans(&cli.project, cmd),
         Command::Hypotheses(cmd) => agent::hypotheses(&cli.project, cmd),

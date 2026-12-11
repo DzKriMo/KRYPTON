@@ -7,6 +7,12 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Content discovery (ADR 0030): `krypton discover` requests names from a
+  word list in a folder and the folders found in it, learns each
+  folder's answer for a missing name first, and marks only answers that
+  differ. Passive checks report exposed `.git` folders, `.env` files,
+  phpinfo pages, server-status, Spring Boot actuators, database dumps,
+  password files, configuration backups and `.DS_Store`.
 - Active checks for XML external entities (in band, and blind with a
   callback server), JWT signatures that are not verified or accept
   `alg: none`, and Host header injection through `X-Forwarded-Host`.

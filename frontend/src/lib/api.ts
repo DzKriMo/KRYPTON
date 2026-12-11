@@ -764,6 +764,13 @@ export const api = {
     invoke<JobRecord>("start_access_test", { name, spec, limits }),
   accessMatrix: (id: string) => invoke<AccessRow[]>("access_matrix", { id }),
   crawlSpec: (id: string) => invoke<CrawlSpec>("crawl_spec", { id }),
+  startDiscover: (
+    name: string,
+    spec: { base: string; words: string[]; extensions: string[]; max_depth: number; role: string | null },
+    limits: JobLimits,
+  ) => invoke<JobRecord>("start_discover", { name, spec, limits }),
+  domScan: (exchanges: string[], role: string | null) =>
+    invoke<{ pages: number; loads: number; requests: number; findings: number }>("dom_scan", { exchanges, role }),
   jobs: () => invoke<JobRecord[]>("jobs"),
   job: (id: string) => invoke<JobRecord>("job", { id }),
   jobResults: (

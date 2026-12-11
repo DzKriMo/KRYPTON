@@ -117,6 +117,8 @@ fn main() {
             jobs::candidate_requests,
             jobs::start_access_test,
             jobs::start_scan,
+            jobs::start_discover,
+            jobs::dom_scan,
             jobs::access_matrix,
             jobs::crawl_spec,
             jobs::jobs,

@@ -279,6 +279,7 @@ pub(crate) fn check(view: &ExchangeView<'_>) -> Vec<Sighting> {
     leaks(&ctx, &mut reports);
     tokens(&ctx, &mut reports);
     urls(&ctx, &mut reports);
+    exposed_files(&ctx, &mut reports);
     reports.into_iter().map(|r| r.into_sighting(&ctx)).collect()
 }
 
@@ -711,6 +712,137 @@ fn tokens(ctx: &Context<'_>, out: &mut Vec<Report>) {
     }
 }
 
+/// Files that should never be served, each known by its path and by what
+/// only that file contains: the check, its title, severity, a test of the
+/// path, a pattern over the body, and why it matters.
+type FileSign = (
+    &'static str,
+    &'static str,
+    Severity,
+    fn(&str) -> bool,
+    &'static str,
+    &'static str,
+);
+
+const EXPOSED_FILES: &[FileSign] = &[
+    (
+        "exposed-git",
+        "Git repository exposed",
+        Severity::High,
+        |p| p.ends_with("/.git/HEAD") || p.ends_with("/.git/config"),
+        r"^ref: refs/|\[core\]",
+        "The site serves its .git folder, from which the source code and its history, often with secrets, can be downloaded.",
+    ),
+    (
+        "exposed-env",
+        "Environment file exposed",
+        Severity::High,
+        |p| p.ends_with("/.env") || p.contains("/.env."),
+        r"(?m)^\s*[A-Z][A-Z0-9_]*(?:KEY|SECRET|PASSWORD|PASS|TOKEN|DATABASE_URL|DB_[A-Z]+)\s*=",
+        "The site serves an environment file holding settings such as database passwords and keys.",
+    ),
+    (
+        "exposed-phpinfo",
+        "phpinfo() page",
+        Severity::Medium,
+        |_| true,
+        r"<title>phpinfo\(\)</title>|PHP Version [0-9.]+</h1>",
+        "A phpinfo() page shows the server's configuration, paths, modules and environment, which helps an attacker plan the next step.",
+    ),
+    (
+        "exposed-server-status",
+        "Apache server-status exposed",
+        Severity::Medium,
+        |p| p.ends_with("/server-status") || p.ends_with("/server-info"),
+        r"Apache Server (?:Status|Information) for",
+        "The Apache status page shows every request being served, with client addresses and URLs, which can include other users' tokens.",
+    ),
+    (
+        "exposed-actuator",
+        "Spring Boot actuator exposed",
+        Severity::High,
+        |p| p.contains("/actuator/") || p.ends_with("/env") || p.ends_with("/heapdump"),
+        r#""propertySources"|"activeProfiles"|JAVA PROFILE"#,
+        "A Spring Boot actuator endpoint is open. The env and heapdump endpoints give away configuration, credentials and session data.",
+    ),
+    (
+        "exposed-database-dump",
+        "Database dump exposed",
+        Severity::High,
+        |p| p.ends_with(".sql") || p.ends_with(".sql.bak") || p.ends_with(".dump"),
+        r"(?i)CREATE TABLE|INSERT INTO",
+        "A database dump can be downloaded, with every table's data.",
+    ),
+    (
+        "exposed-htpasswd",
+        "Password file exposed",
+        Severity::High,
+        |p| p.ends_with("/.htpasswd") || p.ends_with("/passwd"),
+        r"(?m)^[\w.-]+:(?:\$apr1\$|\$2[aby]\$|\{SHA\}|\$1\$)",
+        "A file of user names and password hashes can be downloaded and cracked offline.",
+    ),
+    (
+        "exposed-config-backup",
+        "Configuration backup exposed",
+        Severity::High,
+        |p| {
+            [".bak", ".old", ".orig", ".save", ".swp", "~", ".txt"]
+                .iter()
+                .any(|e| p.ends_with(e))
+                && (p.contains("config")
+                    || p.contains("settings")
+                    || p.contains("wp-config")
+                    || p.contains("web.config"))
+        },
+        r"(?i)DB_PASSWORD|<connectionStrings|password\s*[=:]",
+        "A backup copy of a configuration file is served as text instead of being run, so its passwords can be read.",
+    ),
+    (
+        "exposed-ds-store",
+        ".DS_Store file exposed",
+        Severity::Low,
+        |p| p.ends_with("/.DS_Store"),
+        r"Bud1",
+        "A macOS folder index lists the names of files in the folder, including ones not linked anywhere.",
+    ),
+];
+
+static EXPOSED_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    EXPOSED_FILES
+        .iter()
+        .map(|f| Regex::new(f.4).expect("pattern"))
+        .collect()
+});
+
+fn exposed_files(ctx: &Context<'_>, out: &mut Vec<Report>) {
+    if ctx.status != 200 {
+        return;
+    }
+    let path = ctx.url.path();
+    for ((check, title, severity, matches_path, _, why), pattern) in
+        EXPOSED_FILES.iter().zip(EXPOSED_PATTERNS.iter())
+    {
+        if !matches_path(path) {
+            continue;
+        }
+        let Some(found) = pattern.find(&ctx.body) else {
+            continue;
+        };
+        out.push(Report {
+            check,
+            title: (*title).into(),
+            severity: *severity,
+            confidence: Confidence::Certain,
+            host_wide: false,
+            detail: path.to_string(),
+            description: (*why).into(),
+            remediation: "Remove the file from the web root, or refuse requests for it in \
+                the server's configuration.",
+            evidence: ctx.evidence("response", found.as_str()),
+        });
+    }
+}
+
 fn urls(ctx: &Context<'_>, out: &mut Vec<Report>) {
     for (name, _) in ctx.url.query_pairs() {
         if SENSITIVE_PARAM.is_match(&name) {
@@ -911,6 +1043,29 @@ mod tests {
         assert_eq!(checks(&found), ["jwt-weak-secret", "jwt-without-expiry"]);
         assert_eq!(weak_secret(token, "HS256"), Some("your-256-bit-secret"));
         assert_eq!(weak_secret(token, "RS256"), None);
+    }
+
+    #[test]
+    fn exposed_files_are_known_by_path_and_content() {
+        let git = run(
+            "http://a.test/.git/HEAD",
+            "GET /.git/HEAD HTTP/1.1\r\n\r\n",
+            "HTTP/1.1 200 OK\r\n\r\nref: refs/heads/main\n",
+        );
+        assert!(checks(&git).contains(&"exposed-git"), "{:?}", checks(&git));
+        let env = run(
+            "http://a.test/.env",
+            "GET /.env HTTP/1.1\r\n\r\n",
+            "HTTP/1.1 200 OK\r\n\r\nAPP_NAME=shop\nDB_PASSWORD=hunter2\n",
+        );
+        assert!(checks(&env).contains(&"exposed-env"));
+        // A page that only talks about these files is not one of them.
+        let page = run(
+            "http://a.test/.env",
+            "GET /.env HTTP/1.1\r\n\r\n",
+            "HTTP/1.1 200 OK\r\n\r\n<p>Not found</p>",
+        );
+        assert!(!checks(&page).iter().any(|c| c.starts_with("exposed-")));
     }
 
     #[test]

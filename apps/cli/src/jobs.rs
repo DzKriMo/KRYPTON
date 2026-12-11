@@ -500,6 +500,7 @@ pub fn jobs(project: &Path, cmd: JobsCommand) -> Result<()> {
                 "crawl" => serde_json::to_string_pretty(&app.crawl_spec(id)?)?,
                 "access" => serde_json::to_string_pretty(&app.access_spec(id)?)?,
                 "scan" => serde_json::to_string_pretty(&app.scan_spec(id)?)?,
+                "discover" => serde_json::to_string_pretty(&app.discover_spec(id)?)?,
                 _ => serde_json::to_string_pretty(&app.intruder_spec(id)?)?,
             };
             println!("{text}");
@@ -507,6 +508,55 @@ pub fn jobs(project: &Path, cmd: JobsCommand) -> Result<()> {
         JobsCommand::Pause { id } => control(&app, &id, JobStatus::Paused)?,
         JobsCommand::Resume { id } => control(&app, &id, JobStatus::Running)?,
         JobsCommand::Cancel { id } => control(&app, &id, JobStatus::Cancelled)?,
+    }
+    Ok(())
+}
+
+pub fn discover(project: &Path, args: crate::DiscoverArgs) -> Result<()> {
+    let app = open(project)?;
+    let words = match &args.wordlist {
+        Some(path) => std::fs::read_to_string(path)
+            .with_context(|| format!("could not read {}", path.display()))?
+            .lines()
+            .map(str::to_string)
+            .collect(),
+        None => Vec::new(),
+    };
+    let spec = krypton_domain::DiscoverSpec {
+        base: args.base.clone(),
+        words,
+        extensions: args
+            .extensions
+            .iter()
+            .flat_map(|e| e.split(','))
+            .map(|e| e.trim().to_string())
+            .filter(|e| !e.is_empty())
+            .collect(),
+        max_depth: args.depth,
+        role: args.role.clone(),
+    };
+    let limits = limits_from(args.rate, args.concurrency, args.max);
+    let options = app.client_options()?;
+    let job = app.start_discover(&Actor::Cli, "", &spec, limits, options)?;
+    let record = run_in_foreground(&app, job)?;
+    let found = app.job_results(
+        record.id,
+        &ResultQuery {
+            matched_only: true,
+            limit: 1000,
+            ..ResultQuery::default()
+        },
+    )?;
+    if found.is_empty() {
+        println!("Nothing found.");
+    }
+    for r in &found {
+        let status = r.status.map_or_else(|| "---".into(), |s| s.to_string());
+        let length = r.length.map_or_else(|| "-".into(), |l| l.to_string());
+        println!(
+            "{status:>3} {length:>8}  {}",
+            r.payloads.get(3).map_or("", String::as_str)
+        );
     }
     Ok(())
 }

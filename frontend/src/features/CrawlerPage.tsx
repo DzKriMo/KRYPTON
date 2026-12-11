@@ -27,6 +27,9 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [discoverBase, setDiscoverBase] = useState("");
+  const [extensions, setExtensions] = useState("");
+  const [words, setWords] = useState("");
 
   const browse = async () => {
     setBrowsing(true);
@@ -52,15 +55,21 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
 
   const loadJobs = useCallback(() => {
     api.jobs().then(
-      (all) => setJobs(all.filter((j) => j.kind === "crawl")),
+      (all) => setJobs(all.filter((j) => j.kind === "crawl" || j.kind === "discover")),
       (e) => setError(errorText(e)),
     );
   }, []);
 
+  const selectedJob = jobs.find((j) => j.id === selected) ?? null;
+  const discovering = selectedJob?.kind === "discover";
   const loadResults = useCallback(() => {
     if (!selected) return;
-    api.jobResults(selected, "seq", false, null, false, PAGE, offset).then(setResults, (e) => setError(errorText(e)));
-  }, [selected, offset]);
+    // A discovery's results are mostly names that are not there; show the
+    // ones found.
+    api
+      .jobResults(selected, "seq", false, null, discovering, PAGE, offset)
+      .then(setResults, (e) => setError(errorText(e)));
+  }, [selected, offset, discovering]);
 
   useEffect(loadJobs, [loadJobs]);
   useEffect(loadResults, [loadResults]);
@@ -97,6 +106,31 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
     }
   };
 
+  const discover = async () => {
+    try {
+      const job = await api.startDiscover(
+        name,
+        {
+          base: discoverBase.trim(),
+          words: lines(words),
+          extensions: extensions
+            .split(",")
+            .map((e) => e.trim())
+            .filter(Boolean),
+          max_depth: 2,
+          role,
+        },
+        limits,
+      );
+      setError(null);
+      setSelected(job.id);
+      setOffset(0);
+      loadJobs();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
   const control = async (id: string, action: "pause" | "resume" | "cancel") => {
     try {
       await api.controlJob(id, action);
@@ -124,7 +158,7 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
   };
 
   const setLimit = (patch: Partial<JobLimits>) => setLimits({ ...limits, ...patch });
-  const job = jobs.find((j) => j.id === selected) ?? null;
+  const job = selectedJob;
 
   return (
     <section className="tool-page">
@@ -222,6 +256,39 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
           </button>
         </div>
         {note && <div className="banner">{note}</div>}
+        <div className="toolbar">
+          <strong className="small">Discover content</strong>
+          <span className="muted small">
+            Asks a folder for names from a list, after learning how it answers a name that is not there, and lists
+            only answers that differ.
+          </span>
+        </div>
+        <div className="row wrap pad">
+          <input
+            className="mono grow"
+            placeholder="Folder to start in, such as https://app.example/"
+            value={discoverBase}
+            onChange={(e) => setDiscoverBase(e.target.value)}
+          />
+          <input
+            className="narrow"
+            placeholder="Extensions: php,bak"
+            value={extensions}
+            onChange={(e) => setExtensions(e.target.value)}
+          />
+          <button onClick={() => void discover()} disabled={!discoverBase.trim()}>
+            Discover
+          </button>
+        </div>
+        <div className="row pad">
+          <textarea
+            className="mono tool-input grow"
+            placeholder="Names to try, one per line; empty uses the built-in list"
+            value={words}
+            onChange={(e) => setWords(e.target.value)}
+            spellCheck={false}
+          />
+        </div>
       </div>
 
       <div className="pane">
@@ -291,7 +358,7 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Request</th>
+                  <th>{discovering ? "Found" : "Request"}</th>
                   <th>Status</th>
                   <th>Length</th>
                   <th>Time</th>
@@ -302,8 +369,8 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
                 {results.map((r) => (
                   <tr key={r.seq}>
                     <td className="mono">{r.seq}</td>
-                    <td className="mono url" title={r.payloads[0]}>
-                      {r.payloads[0]}
+                    <td className="mono url" title={discovering ? r.payloads[3] : r.payloads[0]}>
+                      {discovering ? r.payloads[3] : r.payloads[0]}
                     </td>
                     <td className="mono">{r.status ?? ""}</td>
                     <td className="mono">{r.length ?? ""}</td>
@@ -313,7 +380,9 @@ export function CrawlerPage({ onOpenSiteMap }: { onOpenSiteMap: () => void }) {
                 ))}
               </tbody>
             </table>
-            {results.length === 0 && <p className="muted pad">Nothing sent yet.</p>}
+            {results.length === 0 && (
+              <p className="muted pad">{discovering ? "Nothing found yet." : "Nothing sent yet."}</p>
+            )}
           </div>
         </div>
       )}

@@ -1719,7 +1719,7 @@ impl JobWork for ScanWork {
         Arc::new(|_| (Vec::new(), Vec::new()))
     }
 
-    fn finished(&mut self, result: &JobResult, _url: &str, response: &[u8]) {
+    fn finished(&mut self, result: &mut JobResult, _url: &str, response: &[u8]) {
         let Some(probe) = result
             .payloads
             .first()
@@ -2385,7 +2385,7 @@ mod tests {
         let mut sent = 0;
         while let Some(planned) = work.next() {
             let (response, ms) = server(&planned.request);
-            let result = JobResult {
+            let mut result = JobResult {
                 seq: sent,
                 exchange: Some(ExchangeId::new()),
                 payloads: planned.payloads.clone(),
@@ -2397,7 +2397,7 @@ mod tests {
                 extracts: Vec::new(),
             };
             sent += 1;
-            work.finished(&result, "", &response);
+            work.finished(&mut result, "", &response);
         }
         usize::try_from(sent).unwrap_or(usize::MAX)
     }
@@ -2616,11 +2616,11 @@ mod tests {
             extracts: Vec::new(),
         };
         let error_page = b"HTTP/1.1 500 Error\r\n\r\nYou have an error in your SQL syntax";
-        work.finished(&result(&quote, None), "", error_page);
+        work.finished(&mut result(&quote, None), "", error_page);
         let escaped = work.next().expect("escaped probe");
         // The escaped probe fails to send: no finding may come of it.
         work.finished(
-            &result(&escaped, Some("could not connect to a.test:80")),
+            &mut result(&escaped, Some("could not connect to a.test:80")),
             "",
             b"",
         );
