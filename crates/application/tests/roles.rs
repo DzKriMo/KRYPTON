@@ -117,6 +117,7 @@ fn alice(port: u16) -> RoleDefinition {
             target: format!("http://127.0.0.1:{port}"),
             request: "POST /login HTTP/1.1\nHost: app\nContent-Type: application/x-www-form-urlencoded\nContent-Length: 0\n\nuser=alice&pass={{password}}".into(),
             raw: false,
+            prepare: None,
         }),
         extract: vec![Extraction {
             name: "csrf".into(),

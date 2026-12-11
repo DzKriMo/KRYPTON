@@ -113,7 +113,7 @@ export type ExtractFrom =
 export interface RoleDefinition {
   name: string;
   headers: string[];
-  login: { target: string; request: string; raw: boolean } | null;
+  login: { target: string; request: string; raw: boolean; prepare?: string | null } | null;
   extract: { name: string; from: ExtractFrom }[];
   relogin: { statuses: number[]; body_match: string | null };
 }

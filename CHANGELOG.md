@@ -7,6 +7,9 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- A role's login can have a first request, such as a GET of the login
+  page, whose cookies go with the login and whose CSRF token can be sent
+  in it as `{{name}}` (desktop Roles page, `prepare` in a role file).
 - DOM-based cross-site scripting (ADR 0029): `krypton scan --dom` opens
   captured pages in a headless browser with probes in their query and
   fragment, and reports a place only when its probe's script runs.

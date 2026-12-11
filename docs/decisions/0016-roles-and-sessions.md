@@ -33,6 +33,10 @@ the roadmap, needs the same request sent as several users.
    statuses (401 by default) or matches the relogin pattern, the role logs
    in again and the request is sent once more. Logins are serialised and
    counted, so many parallel sends that find the session gone log in once.
+   A login can have a first request, such as a GET of the login page,
+   sent before it from a clean session: its cookies go with the login and
+   the extraction rules run on its response, so a form's CSRF token and
+   the session cookie it belongs to are sent together.
 5. **Credentials stay with people.** MCP clients can neither see roles nor
    send as them. The audit log records role changes, logins and reveals by
    role name, never cookie or token values. The desktop app shows session
@@ -40,8 +44,8 @@ the roadmap, needs the same request sent as several users.
 
 ## Consequences
 
-- Multi-step logins (a form fetch for a CSRF token, then the post) are
-  covered when the token can be extracted from an earlier response sent
-  as the role; a full macro of several requests is left for later.
+- Logins of two steps, a form fetch for a CSRF token and then the post,
+  are covered by the first request. Logins of more steps, such as a
+  one-time code, are not.
 - Role state is shared by every process with the project open, last
   writer winning; that is enough for sessions that change rarely.

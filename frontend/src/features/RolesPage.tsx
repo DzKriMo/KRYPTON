@@ -43,6 +43,7 @@ export function RolesPage() {
   const [headers, setHeaders] = useState("");
   const [loginTarget, setLoginTarget] = useState("");
   const [loginRequest, setLoginRequest] = useState("");
+  const [prepare, setPrepare] = useState("");
   const [rows, setRows] = useState<ExtractRow[]>([]);
   const [statuses, setStatuses] = useState("401");
   const [bodyMatch, setBodyMatch] = useState("");
@@ -62,6 +63,7 @@ export function RolesPage() {
     setHeaders(d.headers.join("\n"));
     setLoginTarget(d.login?.target ?? "");
     setLoginRequest(d.login?.request ?? "");
+    setPrepare(d.login?.prepare ?? "");
     setRows(toRows(d));
     setStatuses(d.relogin.statuses.join(", "));
     setBodyMatch(d.relogin.body_match ?? "");
@@ -72,7 +74,9 @@ export function RolesPage() {
   const definition = (): RoleDefinition => ({
     name: name.trim(),
     headers: lines(headers),
-    login: loginRequest.trim() ? { target: loginTarget.trim(), request: loginRequest, raw: false } : null,
+    login: loginRequest.trim()
+      ? { target: loginTarget.trim(), request: loginRequest, raw: false, prepare: prepare.trim() ? prepare : null }
+      : null,
     extract: rows.filter((r) => r.name.trim() && r.field.trim()).map(fromRow),
     relogin: {
       statuses: statuses
@@ -189,6 +193,17 @@ export function RolesPage() {
               placeholder={"POST /login HTTP/1.1\nHost: app.example\nContent-Type: application/x-www-form-urlencoded\n\nuser=alice&pass={{password}}"}
               value={loginRequest}
               onChange={(e) => setLoginRequest(e.target.value)}
+              spellCheck={false}
+            />
+          </label>
+          <label className="small">
+            First request, optional: sent before the login, such as a GET of the login page. Its cookies go with the
+            login, and extraction rules run on it, so a CSRF token can be sent as {"{{name}}"}.
+            <textarea
+              className="mono tool-input"
+              placeholder={"GET /login HTTP/1.1\nHost: app.example"}
+              value={prepare}
+              onChange={(e) => setPrepare(e.target.value)}
               spellCheck={false}
             />
           </label>

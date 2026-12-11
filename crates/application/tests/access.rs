@@ -113,6 +113,7 @@ fn user(name: &str, port: u16) -> RoleDefinition {
             target: format!("http://127.0.0.1:{port}"),
             request: format!("POST /login HTTP/1.1\nHost: app\nContent-Length: 0\n\nuser={name}"),
             raw: false,
+            prepare: None,
         }),
         extract: Vec::new(),
         relogin: Relogin::default(),

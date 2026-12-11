@@ -35,6 +35,12 @@ pub struct LoginMacro {
     /// Send line endings and Content-Length exactly as written.
     #[serde(default)]
     pub raw: bool,
+    /// A request sent to the same target first, such as a GET of the login
+    /// page. Its cookies are kept and the role's extractions run on its
+    /// response, so the login can carry a fresh CSRF token as `{{name}}`
+    /// with the session cookie the token belongs to.
+    #[serde(default)]
+    pub prepare: Option<String>,
 }
 
 /// A value to keep from responses, such as a token or a CSRF field.

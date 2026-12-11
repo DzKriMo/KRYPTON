@@ -327,36 +327,58 @@ impl Krypton {
         };
         let mut values = self.variable_values()?;
         values.extend(role.state.values.clone());
-        let (text, _) = expand(login.request.as_bytes(), &values);
         let (target, _) = expand(login.target.as_bytes(), &values);
-        let bytes = if login.raw {
-            text
-        } else {
-            let bytes = crlf_head(&text);
-            fix_content_length(&bytes).unwrap_or(bytes)
-        };
-        let sent = self
-            .send_once(
-                actor,
-                SendRequest::new(String::from_utf8_lossy(&target).into_owned(), bytes),
-                options,
-                job,
-            )
-            .await;
-        let (record, response) = match sent {
-            Ok(sent) => sent,
-            Err(e) => {
-                self.audit(
-                    AuditEvent::now(actor, "role.login", AuditOutcome::Denied)
-                        .with_target(name.clone())
-                        .with_detail(e.to_string()),
-                )?;
-                return Err(e);
+        let target = String::from_utf8_lossy(&target).into_owned();
+        let build = |template: &str, values: &HashMap<String, String>| {
+            let (text, _) = expand(template.as_bytes(), values);
+            if login.raw {
+                text
+            } else {
+                let bytes = crlf_head(&text);
+                fix_content_length(&bytes).unwrap_or(bytes)
             }
         };
         let mut state = role.state;
         // A fresh login starts from a clean session.
         state.cookies.clear();
+        let refused = |e: AppError| -> Result<Role> {
+            self.audit(
+                AuditEvent::now(actor, "role.login", AuditOutcome::Denied)
+                    .with_target(name.clone())
+                    .with_detail(e.to_string()),
+            )?;
+            Err(e)
+        };
+        if let Some(prepare) = &login.prepare {
+            let request = build(prepare, &values);
+            match self
+                .send_once(
+                    actor,
+                    SendRequest::new(target.clone(), request),
+                    options,
+                    job,
+                )
+                .await
+            {
+                Ok((_, response)) => {
+                    absorb(&role.definition, &mut state, &response.unwrap_or_default());
+                    values.extend(state.values.clone());
+                }
+                Err(e) => return refused(e),
+            }
+        }
+        let mut bytes = build(&login.request, &values);
+        if login.prepare.is_some() && !login.raw {
+            // The token from the first request belongs to its session.
+            bytes = apply_role(&bytes, &state, &[]);
+        }
+        let (record, response) = match self
+            .send_once(actor, SendRequest::new(target, bytes), options, job)
+            .await
+        {
+            Ok(sent) => sent,
+            Err(e) => return refused(e),
+        };
         absorb(&role.definition, &mut state, &response.unwrap_or_default());
         state.generation += 1;
         state.logged_in_at = Some(OffsetDateTime::now_utc());

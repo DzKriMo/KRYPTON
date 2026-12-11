@@ -93,10 +93,15 @@ pub async fn role_login_from(
         target: format!("{scheme}://{}:{}", record.host, record.port),
         request: String::from_utf8_lossy(&message.bytes).into_owned(),
         raw: false,
+        prepare: None,
     };
     let definition = match app.role(&ACTOR, &name) {
+        // A first request set up before is kept with the new login.
         Ok(role) => RoleDefinition {
-            login: Some(login),
+            login: Some(LoginMacro {
+                prepare: role.definition.login.as_ref().and_then(|l| l.prepare.clone()),
+                ..login
+            }),
             ..role.definition
         },
         Err(_) => RoleDefinition {
