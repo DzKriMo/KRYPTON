@@ -27,12 +27,15 @@ pub const CHECKS: &[&str] = &[
     "reflected-xss",
     "sql-injection-error",
     "sql-injection-boolean",
+    "sql-injection-time",
     "path-traversal",
     "open-redirect",
     "template-injection",
     "command-injection",
     "ssrf",
     "command-injection-blind",
+    "stored-xss",
+    "stored-template-injection",
 ];
 
 /// Checks that need a callback server (ADR 0020).
@@ -73,6 +76,71 @@ const TRAVERSALS: &[&str] = &[
 /// Template syntaxes, written with `A` and `B` for the two numbers.
 const TEMPLATES: &[&str] = &["{{A*B}}", "${A*B}", "<%= A*B %>", "#{A*B}"];
 
+/// Delay probes for time-based SQL injection, written with `{o}` for the
+/// captured value and `{n}` for seconds: the database, the probe, and
+/// whether it is only for values that look like numbers.
+const SLEEPS: &[(&str, &str, bool)] = &[
+    (
+        "MySQL",
+        "{o}' AND 1=(SELECT 1 FROM (SELECT SLEEP({n}))k)-- -",
+        false,
+    ),
+    (
+        "PostgreSQL",
+        "{o}'||(SELECT '' FROM pg_sleep({n}))||'",
+        false,
+    ),
+    ("SQL Server", "{o}';WAITFOR DELAY '0:0:{n}'-- -", false),
+    (
+        "Oracle",
+        "{o}'||DBMS_PIPE.RECEIVE_MESSAGE('k',{n})||'",
+        false,
+    ),
+    (
+        "MySQL",
+        "{o} AND 1=(SELECT 1 FROM (SELECT SLEEP({n}))k)",
+        true,
+    ),
+    (
+        "PostgreSQL",
+        "{o} AND 1=(SELECT 1 FROM pg_sleep({n}))",
+        true,
+    ),
+    ("SQL Server", "{o};WAITFOR DELAY '0:0:{n}'-- -", true),
+];
+
+/// The delays a time-based probe asks for, in seconds, in order: the
+/// first finds a slow answer, the second (no delay) shows the page is not
+/// always slow, and the third must take at least its own longer delay.
+const DELAYS: [u64; 3] = [5, 0, 10];
+
+/// Cookies that analytics and CDNs set, which are not worth testing.
+const SKIPPED_COOKIES: &[&str] = &[
+    "_ga", "_gid", "_gat", "__utm", "_fbp", "__cf", "cf_", "_hj", "ajs_",
+];
+
+/// Request headers tested as parameters when present.
+const TESTED_HEADERS: &[&str] = &["user-agent", "referer", "x-forwarded-for"];
+
+/// Most cookies tested per request.
+const MAX_COOKIE_POINTS: usize = 5;
+
+/// Most values tested in one JSON body, and how deep to look.
+const MAX_JSON_POINTS: usize = 20;
+const MAX_JSON_DEPTH: usize = 4;
+
+/// After the probes, requests that change data are given one stored probe
+/// per parameter and pages are fetched again to see where they show up.
+/// These bound that.
+const MAX_STORE_POINTS: usize = 100;
+const MAX_REVISITS: usize = 150;
+
+/// Pages never fetched again: they end the session or are not pages.
+static NOT_REVISITED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)log-?out|sign-?out|\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|map)(\?|$)")
+        .expect("pattern")
+});
+
 /// Shell separators for command injection.
 const SHELLS: &[&str] = &[";", "|", "&&", "\n"];
 
@@ -85,9 +153,18 @@ const BLIND_SHELLS: &[&str] = &[";", "|", "&&", "\n", "$(", "`"];
 enum Place {
     Query,
     Form,
-    Json,
+    /// A string or number in a JSON body, by its keys and indexes.
+    Json(Vec<JsonKey>),
     /// A segment of the URL path, counted from 1 among the non-empty ones.
     Path(usize),
+    Cookie,
+    Header,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum JsonKey {
+    Field(String),
+    Index(usize),
 }
 
 impl Place {
@@ -95,10 +172,167 @@ impl Place {
         match self {
             Place::Query => "query",
             Place::Form => "body",
-            Place::Json => "JSON",
+            Place::Json(_) => "JSON",
             Place::Path(_) => "path",
+            Place::Cookie => "cookie",
+            Place::Header => "header",
         }
     }
+
+    /// A cookie or header: another site cannot set it in a victim's
+    /// browser, so only checks of what the server does with it apply.
+    fn server_side(&self) -> bool {
+        matches!(self, Place::Cookie | Place::Header)
+    }
+}
+
+/// `user.tags[0]` for a path of keys.
+fn json_name(path: &[JsonKey]) -> String {
+    let mut name = String::new();
+    for key in path {
+        match key {
+            JsonKey::Field(field) if name.is_empty() => name.push_str(field),
+            JsonKey::Field(field) => {
+                name.push('.');
+                name.push_str(field);
+            }
+            JsonKey::Index(i) => name.push_str(&format!("[{i}]")),
+        }
+    }
+    name
+}
+
+/// The strings and numbers in a JSON value; of an array, only the first
+/// item, since the rest usually have the same shape.
+fn json_points(value: &serde_json::Value, path: &mut Vec<JsonKey>, out: &mut Vec<Point>) {
+    if out.len() >= MAX_JSON_POINTS {
+        return;
+    }
+    let leaf = match value {
+        serde_json::Value::Object(map) if path.len() < MAX_JSON_DEPTH => {
+            for (key, item) in map {
+                path.push(JsonKey::Field(key.clone()));
+                json_points(item, path, out);
+                path.pop();
+            }
+            return;
+        }
+        serde_json::Value::Array(items) if path.len() < MAX_JSON_DEPTH => {
+            if let Some(item) = items.first() {
+                path.push(JsonKey::Index(0));
+                json_points(item, path, out);
+                path.pop();
+            }
+            return;
+        }
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Number(n) => n.to_string(),
+        _ => return,
+    };
+    if !path.is_empty() {
+        out.push(Point {
+            place: Place::Json(path.clone()),
+            name: json_name(path),
+            value: leaf,
+        });
+    }
+}
+
+/// The value at a path of keys, to change it.
+fn json_slot<'a>(
+    value: &'a mut serde_json::Value,
+    path: &[JsonKey],
+) -> Option<&'a mut serde_json::Value> {
+    let mut at = value;
+    for key in path {
+        at = match key {
+            JsonKey::Field(field) => at.as_object_mut()?.get_mut(field)?,
+            JsonKey::Index(i) => at.as_array_mut()?.get_mut(*i)?,
+        };
+    }
+    Some(at)
+}
+
+/// Escapes what a cookie value cannot hold. Quotes and angle brackets are
+/// left as they are, as browsers and servers pass them through.
+fn encode_cookie(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b';' | b',' | b' ' | b'"' | b'\\' | b'%' | 0..=0x1f | 0x7f..=0xff => {
+                format!("%{b:02X}")
+            }
+            _ => (b as char).to_string(),
+        })
+        .collect()
+}
+
+/// The request with the first header named `header` that `edit` accepts
+/// rewritten. `edit` gets the value and returns the new one, or `None` to
+/// leave the line alone.
+fn rewrite_header(request: &[u8], header: &str, edit: impl Fn(&str) -> Option<String>) -> Vec<u8> {
+    let head_end = find_head_end(request).unwrap_or(request.len());
+    let (head, body) = request.split_at(head_end);
+    let text = String::from_utf8_lossy(head);
+    let mut done = false;
+    let mut out = String::with_capacity(text.len() + 64);
+    for (i, line) in text.split_inclusive('\n').enumerate() {
+        let edited = (i > 0 && !done)
+            .then(|| line.split_once(':'))
+            .flatten()
+            .filter(|(name, _)| name.trim().eq_ignore_ascii_case(header))
+            .and_then(|(name, value)| edit(value.trim()).map(|v| (name, v)));
+        match edited {
+            Some((name, value)) => {
+                let ending = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
+                out.push_str(&format!("{name}: {value}{ending}"));
+                done = true;
+            }
+            None => out.push_str(line),
+        }
+    }
+    let mut bytes = out.into_bytes();
+    bytes.extend_from_slice(body);
+    bytes
+}
+
+/// Cookies and the tested headers of a request head.
+fn header_points(head: &str) -> Vec<Point> {
+    let mut out = Vec::new();
+    let mut cookies = 0;
+    for line in head.lines().skip(1) {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let (name, value) = (name.trim(), value.trim());
+        if name.eq_ignore_ascii_case("cookie") {
+            for pair in value.split(';') {
+                let Some((key, value)) = pair.split_once('=') else {
+                    continue;
+                };
+                let key = key.trim();
+                if key.is_empty()
+                    || cookies >= MAX_COOKIE_POINTS
+                    || SKIPPED_COOKIES.iter().any(|p| key.starts_with(p))
+                {
+                    continue;
+                }
+                cookies += 1;
+                out.push(Point {
+                    place: Place::Cookie,
+                    name: key.to_string(),
+                    value: value.trim().to_string(),
+                });
+            }
+        } else if TESTED_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
+            out.push(Point {
+                place: Place::Header,
+                name: name.to_string(),
+                value: value.to_string(),
+            });
+        }
+    }
+    out
 }
 
 /// Most path segments tested per request.
@@ -200,7 +434,26 @@ enum Step {
     Traversal {
         index: usize,
     },
-    Redirect,
+    /// One of the addresses `redirect_value` makes.
+    Redirect {
+        variant: usize,
+    },
+    /// A delay probe; `phase` indexes `DELAYS`, and the durations seen so
+    /// far are kept for the next phase and the evidence.
+    Sleep {
+        payload: usize,
+        phase: usize,
+        slow_ms: u64,
+        quick_ms: u64,
+    },
+    /// After the probes: a value left in a request that changes data, to be
+    /// looked for on other pages by `key`, the text that shows it.
+    Store {
+        key: String,
+        value: String,
+    },
+    /// A page fetched again, unchanged, to find stored values in it.
+    Revisit,
     Template {
         syntax: &'static str,
         round: u8,
@@ -232,13 +485,67 @@ pub(crate) struct ScanWork {
     queue: VecDeque<(u64, Probe)>,
     waiting: HashMap<u64, Probe>,
     next_id: u64,
-    /// (check, exchange, point) already reported.
+    /// (check, exchange, place and name) already reported.
     reported: HashSet<(String, ExchangeId, String)>,
     role: Option<String>,
     sent: u64,
     callbacks: Option<CallbackTarget>,
     /// Probes sent with callback ids.
     blind_sent: Arc<AtomicU64>,
+    checks: HashSet<&'static str>,
+    /// Cookies and headers already planned, by host and name: they are
+    /// usually read the same way on every page, so each is tested once.
+    shared_points: HashSet<(String, String)>,
+    /// Pages fetched again after the probes, and their request lines.
+    revisits: Vec<Arc<Base>>,
+    revisit_lines: HashSet<String>,
+    /// Parameters of requests that change data.
+    stores: Vec<(Arc<Base>, Point)>,
+    /// Values left by probes, by the text that shows them on a page.
+    left: HashMap<String, Left>,
+    /// Template answers looked for in the current round.
+    answers: Vec<String>,
+    /// 0 while probing; then stored probes and revisits take turns.
+    stage: usize,
+    stored: u64,
+    marker: Regex,
+}
+
+/// A value a probe left, and where.
+struct Left {
+    base: Arc<Base>,
+    point: Point,
+    value: String,
+    exchange: Option<ExchangeId>,
+}
+
+/// The redirect probes: the plain one, then ways around checks that only
+/// look at how the address starts or what it contains. The last three
+/// need the captured value to be an address.
+const REDIRECTS: usize = 6;
+
+fn redirect_value(original: &str, variant: usize) -> Option<String> {
+    let host = Url::parse(original)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string));
+    match variant {
+        0 => Some(format!("https://{REDIRECT_HOST}/")),
+        1 => Some(format!("//{REDIRECT_HOST}/")),
+        2 => Some(format!("/\\{REDIRECT_HOST}/")),
+        3 => host.map(|_| format!("https://{REDIRECT_HOST}/?{original}")),
+        4 => host.map(|h| format!("https://{h}@{REDIRECT_HOST}/")),
+        5 => host.map(|h| format!("https://{h}.{REDIRECT_HOST}/")),
+        _ => None,
+    }
+}
+
+/// Whether `number` is in `text` with no digit on either side.
+fn contains_number(text: &str, number: &str) -> bool {
+    text.match_indices(number).any(|(i, _)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + number.len()..].chars().next();
+        !before.is_some_and(|c| c.is_ascii_digit()) && !after.is_some_and(|c| c.is_ascii_digit())
+    })
 }
 
 fn encode(value: &str) -> String {
@@ -322,21 +629,11 @@ fn points(request: &[u8]) -> Vec<Point> {
             });
         }
     } else if media.contains("json")
-        && let Ok(serde_json::Value::Object(map)) = serde_json::from_str(&body)
+        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&body)
     {
-        for (name, value) in map {
-            let value = match value {
-                serde_json::Value::String(s) => s,
-                serde_json::Value::Number(n) => n.to_string(),
-                _ => continue,
-            };
-            out.push(Point {
-                place: Place::Json,
-                name,
-                value,
-            });
-        }
+        json_points(&value, &mut Vec::new(), &mut out);
     }
+    out.extend(header_points(&String::from_utf8_lossy(head)));
     let mut seen = HashSet::new();
     out.retain(|p| seen.insert((p.place.clone(), p.name.clone())));
     out
@@ -410,20 +707,36 @@ fn inject(request: &[u8], point: &Point, value: &str) -> Vec<u8> {
             out.extend_from_slice(body.as_bytes());
             fix_content_length(&out).unwrap_or(out)
         }
-        Place::Json => {
-            let Ok(serde_json::Value::Object(mut map)) =
-                serde_json::from_slice::<serde_json::Value>(body)
-            else {
+        Place::Json(ref path) => {
+            let Ok(mut json) = serde_json::from_slice::<serde_json::Value>(body) else {
                 return request.to_vec();
             };
-            map.insert(
-                point.name.clone(),
-                serde_json::Value::String(value.to_string()),
-            );
+            let Some(slot) = json_slot(&mut json, path) else {
+                return request.to_vec();
+            };
+            *slot = serde_json::Value::String(value.to_string());
             let mut out = head.to_vec();
-            out.extend_from_slice(serde_json::Value::Object(map).to_string().as_bytes());
+            out.extend_from_slice(json.to_string().as_bytes());
             fix_content_length(&out).unwrap_or(out)
         }
+        Place::Cookie => rewrite_header(request, "cookie", |cookies| {
+            let mut found = false;
+            let pairs: Vec<String> = cookies
+                .split(';')
+                .map(|pair| {
+                    let pair = pair.trim();
+                    match pair.split_once('=') {
+                        Some((key, _)) if !found && key.trim() == point.name => {
+                            found = true;
+                            format!("{}={}", key.trim(), encode_cookie(value))
+                        }
+                        _ => pair.to_string(),
+                    }
+                })
+                .collect();
+            found.then(|| pairs.join("; "))
+        }),
+        Place::Header => rewrite_header(request, &point.name, |_| Some(value.to_string())),
     }
 }
 
@@ -477,7 +790,6 @@ impl ScanWork {
         let token = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
         Self {
             store,
-            token,
             queue: VecDeque::new(),
             waiting: HashMap::new(),
             next_id: 0,
@@ -486,6 +798,17 @@ impl ScanWork {
             sent: 0,
             callbacks,
             blind_sent: Arc::new(AtomicU64::new(0)),
+            checks: HashSet::new(),
+            shared_points: HashSet::new(),
+            revisits: Vec::new(),
+            revisit_lines: HashSet::new(),
+            stores: Vec::new(),
+            left: HashMap::new(),
+            answers: Vec::new(),
+            stage: 0,
+            stored: 0,
+            marker: Regex::new(&format!("kr{token}s?[0-9]+<x")).expect("pattern"),
+            token,
         }
     }
 
@@ -524,7 +847,19 @@ impl ScanWork {
         let Ok(parsed) = Url::parse(url) else {
             return 0;
         };
-        let points = points(&request);
+        self.checks.extend(checks.iter().copied());
+        let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+        let mut points = points(&request);
+        points.retain(|p| {
+            !p.place.server_side()
+                || self
+                    .shared_points
+                    .insert((host.clone(), format!("{}:{}", p.place.as_str(), p.name)))
+        });
+        let line =
+            String::from_utf8_lossy(request.split(|&b| b == b'\n').next().unwrap_or_default())
+                .trim()
+                .to_string();
         let base = Arc::new(Base {
             exchange,
             target: parsed.origin().ascii_serialization(),
@@ -538,14 +873,30 @@ impl ScanWork {
             baseline: baseline.map(response_text).unwrap_or_default(),
             request,
         });
+        let method = method.to_ascii_uppercase();
+        if method == "GET" {
+            if self.revisits.len() < MAX_REVISITS
+                && !NOT_REVISITED.is_match(parsed.path())
+                && self.revisit_lines.insert(line)
+            {
+                self.revisits.push(Arc::clone(&base));
+            }
+        } else if !matches!(method.as_str(), "HEAD" | "OPTIONS") {
+            for point in &points {
+                if self.stores.len() < MAX_STORE_POINTS && !matches!(point.place, Place::Path(_)) {
+                    self.stores.push((Arc::clone(&base), point.clone()));
+                }
+            }
+        }
         for point in &points {
+            let server_side = point.place.server_side();
             let probe = |check: &'static str, step: Step| Probe {
                 base: Arc::clone(&base),
                 point: point.clone(),
                 check,
                 step,
             };
-            if checks.contains("reflected-xss") {
+            if checks.contains("reflected-xss") && !server_side {
                 let marker = format!("kr{}{}", self.token, self.next_id);
                 self.push(probe("reflected-xss", Step::Xss { marker }));
             }
@@ -572,7 +923,25 @@ impl ScanWork {
                     },
                 ));
             }
+            if checks.contains("sql-injection-time") {
+                let numeric = point.value.parse::<i64>().is_ok();
+                for (payload, (_, _, numbers_only)) in SLEEPS.iter().enumerate() {
+                    if *numbers_only && !numeric {
+                        continue;
+                    }
+                    self.push(probe(
+                        "sql-injection-time",
+                        Step::Sleep {
+                            payload,
+                            phase: 0,
+                            slow_ms: 0,
+                            quick_ms: 0,
+                        },
+                    ));
+                }
+            }
             if checks.contains("path-traversal")
+                && point.place != Place::Header
                 && (FILE_PARAM.is_match(&point.name)
                     || point.value.contains('.')
                     || point.value.contains('/'))
@@ -582,11 +951,16 @@ impl ScanWork {
                 }
             }
             if checks.contains("open-redirect")
+                && !server_side
                 && (REDIRECT_PARAM.is_match(&point.name)
                     || point.value.starts_with("http")
                     || point.value.starts_with('/'))
             {
-                self.push(probe("open-redirect", Step::Redirect));
+                for variant in 0..REDIRECTS {
+                    if redirect_value(&point.value, variant).is_some() {
+                        self.push(probe("open-redirect", Step::Redirect { variant }));
+                    }
+                }
             }
             if checks.contains("template-injection") {
                 for syntax in TEMPLATES {
@@ -648,7 +1022,13 @@ impl ScanWork {
             Step::BoolTrue { .. } => format!("{original}' AND '1'='1"),
             Step::BoolFalse { .. } => format!("{original}' AND '1'='2"),
             Step::Traversal { index } => TRAVERSALS[*index].to_string(),
-            Step::Redirect => format!("https://{REDIRECT_HOST}/"),
+            Step::Redirect { variant } => redirect_value(original, *variant).unwrap_or_default(),
+            Step::Sleep { payload, phase, .. } => SLEEPS[*payload]
+                .1
+                .replace("{o}", original)
+                .replace("{n}", &DELAYS[*phase].to_string()),
+            Step::Store { value, .. } => value.clone(),
+            Step::Revisit => String::new(),
             Step::Template { syntax, round, .. } => {
                 let (a, b, _) = product(*round);
                 let expr = syntax
@@ -684,12 +1064,7 @@ impl ScanWork {
     }
 
     fn report(&mut self, probe: &Probe, exchange: Option<ExchangeId>, found: Found) {
-        let key = (
-            probe.check.to_string(),
-            probe.base.exchange,
-            probe.point.name.clone(),
-        );
-        if !self.reported.insert(key) {
+        if !self.reported.insert(report_key(probe, probe.check)) {
             return;
         }
         let sighting = sighting(probe, exchange, found);
@@ -745,12 +1120,193 @@ impl ScanWork {
     }
 
     fn done(&self, probe: &Probe) -> bool {
-        self.reported.contains(&(
-            probe.check.to_string(),
-            probe.base.exchange,
-            probe.point.name.clone(),
-        ))
+        if self.reported.contains(&report_key(probe, probe.check)) {
+            return true;
+        }
+        // Once a parameter is shown to be injectable, the slow probes
+        // would only say it again.
+        probe.check == "sql-injection-time"
+            && ["sql-injection-error", "sql-injection-boolean"]
+                .iter()
+                .any(|check| self.reported.contains(&report_key(probe, check)))
     }
+
+    /// Starts the next stage after the probes: a round of stored values,
+    /// then a round of fetching pages again to find them. Returns false
+    /// when there is nothing left to do.
+    fn next_stage(&mut self) -> bool {
+        while self.stage < 2 + 2 * TEMPLATES.len() {
+            self.stage += 1;
+            let before = self.queue.len();
+            if self.stage % 2 == 1 {
+                self.answers.clear();
+                let round = self.stage / 2;
+                let wanted = if round == 0 {
+                    "stored-xss"
+                } else {
+                    "stored-template-injection"
+                };
+                if self.checks.contains(wanted) {
+                    self.queue_stores(round);
+                }
+            } else {
+                let round = self.stage / 2 - 1;
+                let looking = if round == 0 {
+                    self.checks.contains("stored-xss") && !self.left.is_empty()
+                } else {
+                    !self.answers.is_empty()
+                };
+                if looking {
+                    for base in self.revisits.clone() {
+                        self.push(Probe {
+                            base,
+                            point: Point {
+                                place: Place::Query,
+                                name: String::new(),
+                                value: String::new(),
+                            },
+                            check: "revisit",
+                            step: Step::Revisit,
+                        });
+                    }
+                }
+            }
+            if self.queue.len() > before {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// One stored value for every parameter of the requests that change
+    /// data: a cross-site scripting marker in round 0, a template
+    /// expression with its own answer after that.
+    fn queue_stores(&mut self, round: usize) {
+        for (base, point) in self.stores.clone() {
+            self.stored += 1;
+            let (key, value) = if round == 0 {
+                let key = format!("kr{}s{}", self.token, self.stored);
+                let value = format!("{}{key}<x\"'>", point.value);
+                (key, value)
+            } else {
+                let b = 100_003 + self.stored;
+                let expr = TEMPLATES[round - 1]
+                    .replace('A', "7")
+                    .replace('B', &b.to_string());
+                let answer = (7 * b).to_string();
+                self.answers.push(answer.clone());
+                (answer, expr)
+            };
+            self.left.insert(
+                key.clone(),
+                Left {
+                    base: Arc::clone(&base),
+                    point: point.clone(),
+                    value: value.clone(),
+                    exchange: None,
+                },
+            );
+            let check = if round == 0 {
+                "stored-xss"
+            } else {
+                "stored-template-injection"
+            };
+            self.push(Probe {
+                base,
+                point,
+                check,
+                step: Step::Store { key, value },
+            });
+        }
+    }
+}
+
+impl ScanWork {
+    /// Reports the stored values a page fetched again shows: markers from
+    /// cross-site scripting probes unencoded in HTML, and the answers of
+    /// stored template expressions the page did not have before.
+    fn look_for_stored(
+        &mut self,
+        page: &Base,
+        exchange: Option<ExchangeId>,
+        response: &[u8],
+        text: &str,
+    ) {
+        let mut found: Vec<(&'static str, String, String)> = Vec::new();
+        if media(response).contains("html") {
+            for m in self.marker.find_iter(text) {
+                let key = m.as_str().trim_end_matches("<x").to_string();
+                found.push(("stored-xss", key, m.as_str().to_string()));
+            }
+        }
+        for answer in &self.answers {
+            if contains_number(text, answer) && !contains_number(&page.baseline, answer) {
+                found.push(("stored-template-injection", answer.clone(), answer.clone()));
+            }
+        }
+        for (check, key, shown) in found {
+            let Some(left) = self.left.get(&key) else {
+                continue;
+            };
+            let origin = Probe {
+                base: Arc::clone(&left.base),
+                point: left.point.clone(),
+                check,
+                step: Step::Revisit,
+            };
+            let (stored_at, value) = (left.exchange, left.value.clone());
+            let found = if check == "stored-xss" {
+                Found {
+                    title: "Stored cross-site scripting".into(),
+                    severity: Severity::High,
+                    confidence: Confidence::Firm,
+                    description: format!(
+                        "A value containing `<` sent in this parameter was kept by the \
+                         application and later shown unencoded on {}, so a script stored \
+                         once runs for everyone who opens that page.",
+                        page.location
+                    ),
+                    remediation: "Encode stored values for the context they are written into \
+                    when showing them, and add a Content-Security-Policy.",
+                    look_for: format!("Open {} and look for `{shown}` unencoded.", page.location),
+                    evidence: vec![
+                        (stored_at, "request", value),
+                        (exchange, "response", around(text, &shown)),
+                    ],
+                }
+            } else {
+                Found {
+                    title: "Stored server-side template injection".into(),
+                    severity: Severity::High,
+                    confidence: Confidence::Firm,
+                    description: format!(
+                        "A template expression sent in this parameter was kept and later \
+                         evaluated when {} showed it: the page has its answer, {shown}, \
+                         which it did not have before. Template injection often leads to \
+                         running code on the server.",
+                        page.location
+                    ),
+                    remediation: "Never build templates from stored user input; pass it to \
+                    templates as data.",
+                    look_for: format!("Open {} and look for `{shown}`.", page.location),
+                    evidence: vec![
+                        (stored_at, "request", value),
+                        (exchange, "response", around(text, &shown)),
+                    ],
+                }
+            };
+            self.report(&origin, exchange, found);
+        }
+    }
+}
+
+/// What a report is known by: one per check, request and parameter.
+fn report_key(probe: &Probe, check: &str) -> (String, ExchangeId, String) {
+    (
+        check.to_string(),
+        probe.base.exchange,
+        format!("{}:{}", probe.point.place.as_str(), probe.point.name),
+    )
 }
 
 /// The finding a probe proved, as a sighting.
@@ -811,16 +1367,31 @@ struct Found {
 impl JobWork for ScanWork {
     fn next(&mut self) -> Option<Planned> {
         loop {
-            let (id, probe) = self.queue.pop_front()?;
+            let Some((id, probe)) = self.queue.pop_front() else {
+                // Stored values are only looked for once every probe that
+                // could leave one has come back.
+                if self.waiting.is_empty() && self.next_stage() {
+                    continue;
+                }
+                return None;
+            };
             if self.done(&probe) {
                 continue;
             }
             let value = self.value(&probe);
+            // A line break in a header would start a new header.
+            if probe.point.place.server_side() && value.contains(['\r', '\n']) {
+                continue;
+            }
             if let Step::Blind { id, .. } = &probe.step {
                 self.register(&probe, id, &value);
                 self.blind_sent.fetch_add(1, Ordering::Relaxed);
             }
-            let request = inject(&probe.base.request, &probe.point, &value);
+            let request = if matches!(probe.step, Step::Revisit) {
+                probe.base.request.clone()
+            } else {
+                inject(&probe.base.request, &probe.point, &value)
+            };
             let planned = Planned {
                 target: probe.base.target.clone(),
                 request,
@@ -879,13 +1450,95 @@ impl JobWork for ScanWork {
                     warn!("could not update a callback probe: {e}");
                 }
             }
+            Step::Store { key, .. } => {
+                if let Some(left) = self.left.get_mut(key.as_str()) {
+                    left.exchange = exchange;
+                }
+            }
+            Step::Revisit => self.look_for_stored(&base, exchange, response, &text),
+            Step::Sleep {
+                payload,
+                phase,
+                slow_ms,
+                quick_ms,
+            } => {
+                let Some(ms) = result.duration_ms else {
+                    return;
+                };
+                match phase {
+                    0 if ms >= DELAYS[0] * 900 => self.follow(
+                        &probe,
+                        Step::Sleep {
+                            payload,
+                            phase: 1,
+                            slow_ms: ms,
+                            quick_ms: 0,
+                        },
+                    ),
+                    1 if ms + 3500 <= slow_ms => self.follow(
+                        &probe,
+                        Step::Sleep {
+                            payload,
+                            phase: 2,
+                            slow_ms,
+                            quick_ms: ms,
+                        },
+                    ),
+                    2 if ms >= DELAYS[2] * 900 && ms >= quick_ms + 8000 => {
+                        let database = SLEEPS[payload].0;
+                        self.report(
+                            &probe,
+                            exchange,
+                            Found {
+                                title: "SQL injection (time-based)".into(),
+                                severity: Severity::High,
+                                confidence: Confidence::Firm,
+                                description: format!(
+                                    "A {database} delay in this parameter made the response \
+                                     take as long as the delay asked for, three times: {} ms \
+                                     for 5 seconds, {quick_ms} ms for none, and {ms} ms for \
+                                     10. The value is run as part of an SQL query.",
+                                    slow_ms
+                                ),
+                                remediation: "Use parameterised queries for every value that \
+                                reaches the database.",
+                                look_for: "Compare the response times for the 0, 5 and 10 \
+                                second delays."
+                                    .into(),
+                                evidence: vec![
+                                    (exchange, "request", value),
+                                    (
+                                        exchange,
+                                        "timing",
+                                        format!(
+                                            "5 s: {slow_ms} ms, 0 s: {quick_ms} ms, 10 s: {ms} ms"
+                                        ),
+                                    ),
+                                ],
+                            },
+                        );
+                    }
+                    _ => {}
+                }
+            }
             Step::Xss { marker } => {
+                if self.checks.contains("stored-xss") {
+                    self.left.insert(
+                        marker.clone(),
+                        Left {
+                            base: Arc::clone(&probe.base),
+                            point: probe.point.clone(),
+                            value: value.clone(),
+                            exchange,
+                        },
+                    );
+                }
                 let raw = format!("{marker}<x");
                 let json_body = serde_json::from_str::<serde_json::Value>(text.trim()).is_ok();
                 if media(response).contains("html")
                     && text.contains(&raw)
                     && json_body
-                    && probe.point.place == Place::Json
+                    && matches!(probe.point.place, Place::Json(_))
                 {
                     // A JSON request cannot be forged by a form on another
                     // site without a CORS preflight, so this is not the
@@ -1092,14 +1745,18 @@ impl JobWork for ScanWork {
                     }
                 }
             }
-            Step::Redirect => {
+            Step::Redirect { .. } => {
                 let (headers, _) = split_message(response);
                 let location = header_values(headers, "location")
                     .next()
                     .unwrap_or_default();
                 let to_us = Url::parse(&location)
                     .or_else(|_| Url::parse(&format!("https:{location}")))
-                    .is_ok_and(|u| u.host_str() == Some(REDIRECT_HOST));
+                    .is_ok_and(|u| {
+                        u.host_str().is_some_and(|h| {
+                            h == REDIRECT_HOST || h.ends_with(&format!(".{REDIRECT_HOST}"))
+                        })
+                    });
                 if status.is_some_and(|s| (300..400).contains(&s)) && to_us {
                     self.report(
                         &probe,
@@ -1115,7 +1772,10 @@ impl JobWork for ScanWork {
                             remediation: "Redirect only to relative paths or to a fixed list of \
                             allowed hosts.",
                             look_for: format!("The response redirects to {REDIRECT_HOST}."),
-                            evidence: vec![(exchange, "response", format!("Location: {location}"))],
+                            evidence: vec![
+                                (exchange, "request", value),
+                                (exchange, "response", format!("Location: {location}")),
+                            ],
                         },
                     );
                 }
@@ -1221,7 +1881,233 @@ mod tests {
         assert_eq!(points(form).len(), 2);
         let json = b"POST /j HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{\"id\":5,\"tags\":[1],\"name\":\"x\"}";
         let names: Vec<_> = points(json).into_iter().map(|p| p.name).collect();
-        assert_eq!(names, ["id", "name"]);
+        assert_eq!(names, ["id", "name", "tags[0]"]);
+    }
+
+    fn named(points: &[Point]) -> Vec<String> {
+        points
+            .iter()
+            .map(|p| format!("{}:{}", p.place.as_str(), p.name))
+            .collect()
+    }
+
+    #[test]
+    fn cookies_headers_and_nested_json_are_points() {
+        let request = b"POST /api/order HTTP/1.1\r\nHost: a\r\nUser-Agent: test\r\nCookie: _ga=1; lang=en; sid=abc\r\nContent-Type: application/json\r\n\r\n{\"user\":{\"name\":\"ann\"},\"items\":[{\"id\":3}]}";
+        let all = points(request);
+        assert_eq!(
+            named(&all),
+            [
+                "path:segment 2",
+                "JSON:items[0].id",
+                "JSON:user.name",
+                "header:User-Agent",
+                "cookie:lang",
+                "cookie:sid"
+            ]
+        );
+        let find = |n: &str| {
+            all.iter()
+                .find(|p| format!("{}:{}", p.place.as_str(), p.name) == n)
+                .expect("point")
+                .clone()
+        };
+        let out = String::from_utf8(inject(request, &find("JSON:user.name"), "x'")).expect("text");
+        assert!(
+            out.ends_with("{\"items\":[{\"id\":3}],\"user\":{\"name\":\"x'\"}}"),
+            "{out}"
+        );
+        let out = String::from_utf8(inject(request, &find("cookie:lang"), "en' ;x")).expect("text");
+        assert!(
+            out.contains("Cookie: _ga=1; lang=en'%20%3Bx; sid=abc\r\n"),
+            "{out}"
+        );
+        let out =
+            String::from_utf8(inject(request, &find("header:User-Agent"), "t'")).expect("text");
+        assert!(out.contains("User-Agent: t'\r\n"), "{out}");
+    }
+
+    #[test]
+    fn redirect_probes_try_ways_around_allow_lists() {
+        let original = "https://github.com/shop";
+        let values: Vec<_> = (0..REDIRECTS)
+            .filter_map(|v| redirect_value(original, v))
+            .collect();
+        assert_eq!(values.len(), REDIRECTS);
+        assert!(values.contains(&format!("https://{REDIRECT_HOST}/?{original}")));
+        assert!(values.contains(&format!("https://github.com@{REDIRECT_HOST}/")));
+        assert_eq!(redirect_value("/home", 3), None);
+        assert!(contains_number("total 700021 items", "700021"));
+        assert!(!contains_number("id 17000213", "700021"));
+    }
+
+    fn test_store() -> Arc<Store> {
+        Arc::new(
+            Store::create(
+                &std::env::temp_dir().join(format!("kr-{}", uuid::Uuid::new_v4())),
+                "t",
+            )
+            .expect("store"),
+        )
+    }
+
+    /// Sends every probe to `server`, which answers with a response and
+    /// how long it took, until the scan has nothing left.
+    fn drive(work: &mut ScanWork, mut server: impl FnMut(&[u8]) -> (Vec<u8>, u64)) -> usize {
+        let mut sent = 0;
+        while let Some(planned) = work.next() {
+            let (response, ms) = server(&planned.request);
+            let result = JobResult {
+                seq: sent,
+                exchange: Some(ExchangeId::new()),
+                payloads: planned.payloads.clone(),
+                status: status_of(&response),
+                length: None,
+                duration_ms: Some(ms),
+                error: None,
+                matches: Vec::new(),
+                extracts: Vec::new(),
+            };
+            sent += 1;
+            work.finished(&result, "", &response);
+        }
+        usize::try_from(sent).unwrap_or(usize::MAX)
+    }
+
+    fn reported(work: &ScanWork) -> Vec<String> {
+        let mut out: Vec<String> = work
+            .reported
+            .iter()
+            .map(|(check, _, point)| format!("{check} {point}"))
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn time_based_injection_needs_three_matching_delays() {
+        let checks: HashSet<&'static str> = ["sql-injection-time"].into_iter().collect();
+        let request = b"GET /item?id=1 HTTP/1.1\r\nHost: a\r\n\r\n".to_vec();
+        let ok = b"HTTP/1.1 200 OK\r\n\r\nok".to_vec();
+
+        let mut work = ScanWork::new(test_store(), None, None);
+        work.add(
+            ExchangeId::new(),
+            "http://a.test/item?id=1",
+            "GET",
+            request.clone(),
+            Some(&ok),
+            &checks,
+        );
+        drive(&mut work, |r| {
+            let text = String::from_utf8_lossy(r);
+            let ms = if text.contains("SLEEP%285%29") {
+                5_100
+            } else if text.contains("SLEEP%2810%29") {
+                10_100
+            } else {
+                40
+            };
+            (ok.clone(), ms)
+        });
+        assert_eq!(reported(&work), ["sql-injection-time query:id"]);
+
+        // A page that is always slow is not injectable.
+        let mut work = ScanWork::new(test_store(), None, None);
+        work.add(
+            ExchangeId::new(),
+            "http://a.test/item?id=1",
+            "GET",
+            request,
+            Some(&ok),
+            &checks,
+        );
+        drive(&mut work, |_| (ok.clone(), 6_000));
+        assert!(reported(&work).is_empty());
+    }
+
+    #[test]
+    fn stored_values_are_found_on_other_pages() {
+        let checks: HashSet<&'static str> = ["stored-xss", "stored-template-injection"]
+            .into_iter()
+            .collect();
+        let post = b"POST /book HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 6\r\n\r\nmsg=hi".to_vec();
+        let get = b"GET /book HTTP/1.1\r\nHost: a\r\n\r\n".to_vec();
+        let page = |entries: &[String]| {
+            let body = format!("<html>{}</html>", entries.join("<br>"));
+            format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n{body}").into_bytes()
+        };
+        let mut work = ScanWork::new(test_store(), None, None);
+        work.add(
+            ExchangeId::new(),
+            "http://a.test/book",
+            "POST",
+            post,
+            Some(b"HTTP/1.1 200 OK\r\n\r\nsaved"),
+            &checks,
+        );
+        work.add(
+            ExchangeId::new(),
+            "http://a.test/book",
+            "GET",
+            get,
+            Some(&page(&[])),
+            &checks,
+        );
+
+        // A guestbook that shows each message as written, and evaluates a
+        // message that is only a `{{7*N}}` expression.
+        let mut book: Vec<String> = Vec::new();
+        drive(&mut work, |r| {
+            let text = String::from_utf8_lossy(r).into_owned();
+            if text.starts_with("POST") {
+                let body = text.split("\r\n\r\n").nth(1).unwrap_or_default();
+                let msg = pairs(body)
+                    .into_iter()
+                    .find(|(k, _)| k == "msg")
+                    .map(|(_, v)| v)
+                    .unwrap_or_default();
+                let shown = msg
+                    .strip_prefix("{{7*")
+                    .and_then(|m| m.strip_suffix("}}"))
+                    .and_then(|n| n.parse::<u64>().ok())
+                    .map_or(msg.clone(), |n| (7 * n).to_string());
+                book.push(shown);
+                (b"HTTP/1.1 200 OK\r\n\r\nsaved".to_vec(), 20)
+            } else {
+                (page(&book), 20)
+            }
+        });
+        assert_eq!(
+            reported(&work),
+            ["stored-template-injection body:msg", "stored-xss body:msg"]
+        );
+    }
+
+    #[test]
+    fn a_cookie_is_tested_once_per_host() {
+        let checks: HashSet<&'static str> = ["sql-injection-error"].into_iter().collect();
+        let mut work = ScanWork::new(test_store(), None, None);
+        let request = |path: &str| {
+            format!("GET {path}?q=1 HTTP/1.1\r\nHost: a\r\nCookie: lang=en\r\n\r\n").into_bytes()
+        };
+        let first = work.add(
+            ExchangeId::new(),
+            "http://a.test/a?q=1",
+            "GET",
+            request("/a"),
+            None,
+            &checks,
+        );
+        let second = work.add(
+            ExchangeId::new(),
+            "http://a.test/b?q=1",
+            "GET",
+            request("/b"),
+            None,
+            &checks,
+        );
+        assert_eq!((first, second), (2, 1));
     }
 
     #[test]

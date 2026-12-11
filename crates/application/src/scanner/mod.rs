@@ -6,6 +6,7 @@ mod callbacks;
 mod passive;
 
 pub use callbacks::CallbackPoll;
+pub(crate) use passive::response_text;
 
 use std::collections::HashSet;
 use std::time::Duration;

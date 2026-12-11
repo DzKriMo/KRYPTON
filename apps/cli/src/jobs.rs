@@ -339,15 +339,16 @@ fn pick(
 
 pub fn scan(project: &Path, args: ScanArgs) -> Result<()> {
     let app = open(project)?;
+    let exchanges = pick(
+        &app,
+        &args.exchange,
+        args.host.clone(),
+        args.url.clone(),
+        args.limit,
+        args.include_unsafe,
+    )?;
     let spec = ScanSpec {
-        exchanges: pick(
-            &app,
-            &args.exchange,
-            args.host.clone(),
-            args.url.clone(),
-            args.limit,
-            args.include_unsafe,
-        )?,
+        exchanges: exchanges.clone(),
         checks: args.check.clone(),
         include_unsafe: args.include_unsafe,
         role: args.role.clone(),
@@ -357,11 +358,28 @@ pub fn scan(project: &Path, args: ScanArgs) -> Result<()> {
     let job = app.start_scan(&Actor::Cli, "", &spec, limits, options)?;
     let started = job.record().created_at;
     run_in_foreground(&app, job)?;
+    if args.dom {
+        let spec = krypton_application::DomScanSpec {
+            exchanges,
+            role: args.role.clone(),
+            browser: args.browser.clone(),
+            settle: Duration::from_millis(500),
+            max_requests: args.max.unwrap_or(5000),
+        };
+        let runtime = tokio::runtime::Runtime::new()?;
+        let report = runtime.block_on(app.dom_scan(&Actor::Cli, &spec))?;
+        println!(
+            "Browser: {} pages opened {} times with probes, {} requests.",
+            report.pages, report.loads, report.requests
+        );
+    }
     let active = Krypton::active_checks();
     let found: Vec<_> = app
         .findings(&krypton_domain::FindingQuery::default())?
         .into_iter()
-        .filter(|f| active.contains(&f.check.as_str()) && f.last_seen >= started)
+        .filter(|f| {
+            (active.contains(&f.check.as_str()) || f.check == "dom-xss") && f.last_seen >= started
+        })
         .collect();
     if found.is_empty() {
         println!("No active findings.");

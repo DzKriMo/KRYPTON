@@ -7,6 +7,21 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- DOM-based cross-site scripting (ADR 0029): `krypton scan --dom` opens
+  captured pages in a headless browser with probes in their query and
+  fragment, and reports a place only when its probe's script runs.
+- Stored cross-site scripting and stored template injection: after the
+  probes, each parameter of a request that changes data gets a value
+  meant to be kept, and captured pages are fetched again to find it.
+  The finding is placed at the parameter that stored it.
+- Time-based SQL injection for MySQL, PostgreSQL, SQL Server and Oracle,
+  reported only when 5, 0 and 10 second delays all show in the response
+  time.
+- Cookies, the `User-Agent`, `Referer` and `X-Forwarded-For` headers,
+  and nested JSON values are tested as parameters. Cookies and headers
+  are tested once per host, with server-side checks only.
+- Open redirect probes try ways around allow lists that only look at
+  how an address starts or what it contains.
 - The active scan tests path segments as parameters: up to three per
   request, named `segment N`, placeholders such as `{n}` first. A
   fourth benchmark target, Invicti's public REST API, has all its flaws

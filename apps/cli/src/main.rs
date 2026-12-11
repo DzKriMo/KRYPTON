@@ -350,13 +350,24 @@ struct ScanArgs {
     #[arg(long, default_value_t = 50)]
     limit: u32,
     /// Run only this check. Repeatable. Checks: reflected-xss,
-    /// sql-injection-error, sql-injection-boolean, path-traversal,
-    /// open-redirect, template-injection, command-injection.
+    /// sql-injection-error, sql-injection-boolean, sql-injection-time,
+    /// path-traversal, open-redirect, template-injection,
+    /// command-injection, ssrf, command-injection-blind, stored-xss,
+    /// stored-template-injection.
     #[arg(long)]
     check: Vec<String>,
-    /// Also test requests whose method may change data.
+    /// Also test requests whose method may change data. Stored values
+    /// are only looked for when this is on.
     #[arg(long)]
     include_unsafe: bool,
+    /// Afterwards, open the GET pages in a headless browser with probes
+    /// in their query and fragment to find DOM-based cross-site scripting.
+    #[arg(long)]
+    dom: bool,
+    /// The browser for --dom. Defaults to Chrome or Edge, or
+    /// $KRYPTON_BROWSER.
+    #[arg(long)]
+    browser: Option<PathBuf>,
     /// Send as this role.
     #[arg(long)]
     role: Option<String>,

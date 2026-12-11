@@ -190,7 +190,7 @@ fn strip_fragment(url: &str) -> Option<String> {
 
 /// Headers to send with every request for a role: its fixed headers and
 /// its session cookies, as the role would add them to a request.
-fn role_headers(app: &Krypton, actor: &Actor, name: &str) -> Result<Value> {
+pub(crate) fn role_headers(app: &Krypton, actor: &Actor, name: &str) -> Result<Value> {
     let role = app.role(actor, name)?;
     let applied = apply_role(
         b"GET / HTTP/1.1\r\nHost: x\r\n\r\n",
@@ -209,151 +209,26 @@ fn role_headers(app: &Krypton, actor: &Actor, name: &str) -> Result<Value> {
     Ok(Value::Object(headers))
 }
 
-impl Krypton {
-    /// Crawls with a headless browser. Only people may: it runs a program
-    /// on this machine.
-    pub async fn browse(&self, actor: &Actor, spec: &BrowseSpec) -> Result<BrowseReport> {
-        if actor.is_agent() {
-            return Err(AppError::NotPermitted(
-                "only a person can start a browser crawl".into(),
-            ));
-        }
-        if spec.seeds.is_empty() || spec.max_pages == 0 || spec.max_requests == 0 {
-            return Err(AppError::Invalid(
-                "a browser crawl needs a seed, and pages and requests above zero".into(),
-            ));
-        }
-        let policy = self.scope()?;
-        for seed in &spec.seeds {
-            if !policy.evaluate_url(seed).is_ok_and(|d| d.is_in_scope()) {
-                return Err(AppError::Invalid(format!("{seed} is not in scope")));
-            }
-        }
-        let browser = spec.browser.clone().or_else(find_browser).ok_or_else(|| {
-            AppError::Invalid(
-                "no Chrome or Edge found; install one or set KRYPTON_BROWSER to its path".into(),
-            )
-        })?;
-        let extra_headers = spec
-            .role
-            .as_deref()
-            .map(|r| role_headers(self, actor, r))
-            .transpose()?;
-        self.audit(
-            AuditEvent::now(actor, "browse.start", AuditOutcome::Allowed)
-                .with_target(spec.seeds.join(", "))
-                .with_detail(format!(
-                    "{} with up to {} pages and {} requests",
-                    browser.display(),
-                    spec.max_pages,
-                    spec.max_requests
-                )),
-        )?;
+/// Pages, and the DevTools session that drives them, in a running browser.
+pub(crate) struct Session {
+    cdp: Arc<Cdp>,
+    gate: Arc<Gate>,
+    loaded: Arc<Notify>,
+    /// Arguments of every call to the `__krypton` binding, in order.
+    called: Arc<Mutex<Vec<String>>>,
+    id: String,
+    reader: tokio::task::JoinHandle<()>,
+}
 
-        // The proxy the browser goes through, recording as the crawler.
-        let mut proxy = Proxy::bind(
-            ProxyConfig {
-                listen: "127.0.0.1:0"
-                    .parse()
-                    .map_err(|_| AppError::Invalid("address".into()))?,
-                upstream: self.upstream_proxy()?,
-                ..ProxyConfig::default()
-            },
-            self.capture_sink_as(Source::Crawler),
-        )
-        .await
-        .map_err(|e| AppError::Invalid(format!("could not start the proxy: {e}")))?
-        .with_rewriter(self.rewriter());
-        let mut https_recorded = false;
-        if let Some(ca) = default_ca_dir().and_then(|d| CertificateAuthority::load(&d).ok()) {
-            if let Ok(interceptor) = Interceptor::new(ca) {
-                proxy = proxy.with_interception(
-                    Arc::new(interceptor),
-                    self.intercept_policy(InterceptMode::InScope),
-                );
-                https_recorded = true;
-            }
-        }
-        let proxy_addr = proxy
-            .local_addr()
-            .map_err(|e| AppError::Invalid(e.to_string()))?;
-        let (stop_proxy, stopped) = oneshot::channel::<()>();
-        let proxy_task = tokio::spawn(proxy.run(async {
-            let _ = stopped.await;
-        }));
-
-        let profile =
-            std::env::temp_dir().join(format!("krypton-browser-{}", uuid::Uuid::new_v4().simple()));
-        let result = self
-            .drive(&browser, &profile, proxy_addr, &policy, spec, extra_headers)
-            .await;
-        let _ = stop_proxy.send(());
-        let _ = proxy_task.await;
-        let _ = std::fs::remove_dir_all(&profile);
-        let mut report = result?;
-        report.https_recorded = https_recorded;
-        self.audit(
-            AuditEvent::now(actor, "browse.finish", AuditOutcome::Allowed)
-                .with_target(spec.seeds.join(", "))
-                .with_detail(format!(
-                    "{} pages, {} requests, {} blocked",
-                    report.pages, report.requests, report.blocked
-                )),
-        )?;
-        Ok(report)
-    }
-
-    async fn drive(
-        &self,
-        browser: &Path,
-        profile: &Path,
-        proxy: std::net::SocketAddr,
-        policy: &ScopePolicy,
-        spec: &BrowseSpec,
-        extra_headers: Option<Value>,
-    ) -> Result<BrowseReport> {
-        let mut child = Command::new(browser)
-            .args([
-                "--headless=new".to_string(),
-                "--disable-gpu".into(),
-                "--no-first-run".into(),
-                "--no-default-browser-check".into(),
-                "--disable-extensions".into(),
-                "--disable-background-networking".into(),
-                "--disable-component-update".into(),
-                "--disable-sync".into(),
-                "--metrics-recording-only".into(),
-                // The proxy presents KRYPTON's own certificates, which this
-                // throwaway profile does not otherwise trust.
-                "--ignore-certificate-errors".into(),
-                format!("--proxy-server=http://{proxy}"),
-                "--proxy-bypass-list=<-loopback>".into(),
-                format!("--user-data-dir={}", profile.display()),
-                "--remote-debugging-port=0".into(),
-                "about:blank".into(),
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| {
-                AppError::Invalid(format!("could not start {}: {e}", browser.display()))
-            })?;
-        let result = self
-            .crawl_with(&mut child, policy, spec, extra_headers)
-            .await;
-        let _ = child.kill().await;
-        result
-    }
-
-    async fn crawl_with(
-        &self,
+impl Session {
+    /// Connects to the browser's DevTools port, opens a page, and pauses
+    /// every request it makes for the gate to decide.
+    async fn open(
         child: &mut Child,
         policy: &ScopePolicy,
-        spec: &BrowseSpec,
+        budget: u64,
         extra_headers: Option<Value>,
-    ) -> Result<BrowseReport> {
+    ) -> Result<Self> {
         let stderr = child
             .stderr
             .take()
@@ -385,16 +260,23 @@ impl Krypton {
         });
         let gate = Arc::new(Gate {
             policy: policy.clone(),
-            budget: spec.max_requests,
+            budget,
             allowed: AtomicU64::new(0),
             blocked: Mutex::new(BTreeMap::new()),
         });
         let loaded = Arc::new(Notify::new());
+        let called = Arc::new(Mutex::new(Vec::new()));
 
         // Routes answers to their callers and handles events: paused
-        // requests are let through or failed, loads are announced.
+        // requests are let through or failed, loads are announced, dialogs
+        // are closed so they never hold a page, and binding calls are kept.
         let reader = {
-            let (cdp, gate, loaded) = (Arc::clone(&cdp), Arc::clone(&gate), Arc::clone(&loaded));
+            let (cdp, gate, loaded, called) = (
+                Arc::clone(&cdp),
+                Arc::clone(&gate),
+                Arc::clone(&loaded),
+                Arc::clone(&called),
+            );
             tokio::spawn(async move {
                 while let Some(Ok(message)) = receive.next().await {
                     let Message::Text(text) = message else {
@@ -422,28 +304,43 @@ impl Krypton {
                         .get("sessionId")
                         .and_then(Value::as_str)
                         .map(str::to_string);
-                    match value.get("method").and_then(Value::as_str) {
+                    let params = &value["params"];
+                    let decision = match value.get("method").and_then(Value::as_str) {
                         Some("Fetch.requestPaused") => {
-                            let params = &value["params"];
                             let id = params["requestId"].as_str().unwrap_or_default().to_string();
                             let url = params["request"]["url"].as_str().unwrap_or_default();
-                            let (method, args) = if gate.admit(url) {
+                            Some(if gate.admit(url) {
                                 ("Fetch.continueRequest", json!({ "requestId": id }))
                             } else {
                                 (
                                     "Fetch.failRequest",
                                     json!({ "requestId": id, "errorReason": "BlockedByClient" }),
                                 )
-                            };
-                            let cdp = Arc::clone(&cdp);
-                            tokio::spawn(async move {
-                                if let Err(e) = cdp.call(session.as_deref(), method, args).await {
-                                    debug!("browser request decision: {e}");
-                                }
-                            });
+                            })
                         }
-                        Some("Page.loadEventFired") => loaded.notify_waiters(),
-                        _ => {}
+                        Some("Page.javascriptDialogOpening") => {
+                            Some(("Page.handleJavaScriptDialog", json!({ "accept": true })))
+                        }
+                        Some("Page.loadEventFired") => {
+                            loaded.notify_waiters();
+                            None
+                        }
+                        Some("Runtime.bindingCalled") if params["name"] == BINDING => {
+                            called
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .push(params["payload"].as_str().unwrap_or_default().to_string());
+                            None
+                        }
+                        _ => None,
+                    };
+                    if let Some((method, args)) = decision {
+                        let cdp = Arc::clone(&cdp);
+                        tokio::spawn(async move {
+                            if let Err(e) = cdp.call(session.as_deref(), method, args).await {
+                                debug!("browser {method}: {e}");
+                            }
+                        });
                     }
                 }
             })
@@ -460,102 +357,347 @@ impl Krypton {
                 json!({ "targetId": target_id, "flatten": true }),
             )
             .await?;
-        let session = attached["sessionId"]
+        let id = attached["sessionId"]
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let s = Some(session.as_str());
-        cdp.call(
-            s,
-            "Fetch.enable",
-            json!({ "patterns": [{ "urlPattern": "*", "requestStage": "Request" }] }),
-        )
-        .await?;
-        cdp.call(s, "Page.enable", json!({})).await?;
-        cdp.call(s, "Network.enable", json!({})).await?;
-        if let Some(headers) = extra_headers {
-            cdp.call(
-                s,
-                "Network.setExtraHTTPHeaders",
-                json!({ "headers": headers }),
+        let session = Self {
+            cdp,
+            gate,
+            loaded,
+            called,
+            id,
+            reader,
+        };
+        session
+            .call(
+                "Fetch.enable",
+                json!({ "patterns": [{ "urlPattern": "*", "requestStage": "Request" }] }),
             )
             .await?;
+        session.call("Page.enable", json!({})).await?;
+        session.call("Network.enable", json!({})).await?;
+        session.call("Runtime.enable", json!({})).await?;
+        session
+            .call("Runtime.addBinding", json!({ "name": BINDING }))
+            .await?;
+        if let Some(headers) = extra_headers {
+            session
+                .call("Network.setExtraHTTPHeaders", json!({ "headers": headers }))
+                .await?;
         }
+        Ok(session)
+    }
 
-        let exclude: Vec<Regex> = default_exclude()
-            .iter()
-            .filter_map(|p| Regex::new(p).ok())
-            .collect();
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut queue: VecDeque<(String, u32)> = VecDeque::new();
-        for seed in &spec.seeds {
-            if let Some(url) = strip_fragment(seed)
-                && seen.insert(url.clone())
-            {
-                queue.push_back((url, 0));
-            }
+    async fn call(&self, method: &str, params: Value) -> Result<Value> {
+        self.cdp.call(Some(&self.id), method, params).await
+    }
+
+    /// Opens a URL and waits for it to load and then for `settle`.
+    pub(crate) async fn load(&self, url: &str, settle: Duration) -> bool {
+        let wait = self.loaded.notified();
+        tokio::pin!(wait);
+        wait.as_mut().enable();
+        if let Err(e) = self.call("Page.navigate", json!({ "url": url })).await {
+            warn!(url, "browser could not open the page: {e}");
+            return false;
         }
-        let mut report = BrowseReport::default();
-        while let Some((url, depth)) = queue.pop_front() {
-            if report.pages >= u64::from(spec.max_pages)
-                || gate.allowed.load(Ordering::SeqCst) >= spec.max_requests
-            {
-                break;
-            }
-            let wait = loaded.notified();
-            tokio::pin!(wait);
-            wait.as_mut().enable();
-            if let Err(e) = cdp.call(s, "Page.navigate", json!({ "url": url })).await {
-                warn!(url, "browser could not open the page: {e}");
-                continue;
-            }
-            let _ = tokio::time::timeout(LOAD_TIMEOUT, wait).await;
-            tokio::time::sleep(spec.settle).await;
-            report.pages += 1;
-            let links = cdp
-                .call(
-                    s,
-                    "Runtime.evaluate",
-                    json!({
-                        "expression": "JSON.stringify(Array.from(document.querySelectorAll('a[href],area[href],iframe[src],frame[src]')).map(e => e.href || e.src))",
-                        "returnByValue": true
-                    }),
-                )
-                .await
-                .ok()
-                .and_then(|v| v["result"]["value"].as_str().map(str::to_string))
-                .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
-                .unwrap_or_default();
-            if depth >= spec.max_depth {
-                continue;
-            }
-            for link in links {
-                let Some(link) = strip_fragment(&link) else {
-                    continue;
-                };
-                if exclude.iter().any(|re| re.is_match(&link))
-                    || !policy.evaluate_url(&link).is_ok_and(|d| d.is_in_scope())
-                {
-                    continue;
-                }
-                if seen.insert(link.clone()) {
-                    report.links_found += 1;
-                    queue.push_back((link, depth + 1));
-                }
-            }
-        }
-        let _ = cdp.call(None, "Browser.close", json!({})).await;
-        reader.abort();
-        report.requests = gate.allowed.load(Ordering::SeqCst).min(spec.max_requests);
-        let blocked = gate
+        let _ = tokio::time::timeout(LOAD_TIMEOUT, wait).await;
+        tokio::time::sleep(settle).await;
+        true
+    }
+
+    /// Runs a script in the page and returns its string result.
+    async fn evaluate(&self, expression: &str) -> Option<String> {
+        self.call(
+            "Runtime.evaluate",
+            json!({ "expression": expression, "returnByValue": true }),
+        )
+        .await
+        .ok()
+        .and_then(|v| v["result"]["value"].as_str().map(str::to_string))
+    }
+
+    /// The binding calls made since the last time this was asked.
+    pub(crate) fn take_calls(&self) -> Vec<String> {
+        std::mem::take(&mut *self.called.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub(crate) fn requests_left(&self) -> bool {
+        self.gate.allowed.load(Ordering::SeqCst) < self.gate.budget
+    }
+
+    /// Closes the browser and returns what the gate let through and the
+    /// hosts it blocked.
+    async fn close(self) -> (u64, BTreeMap<String, u64>) {
+        let _ = self.cdp.call(None, "Browser.close", json!({})).await;
+        self.reader.abort();
+        let blocked = self
+            .gate
             .blocked
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
+        (
+            self.gate
+                .allowed
+                .load(Ordering::SeqCst)
+                .min(self.gate.budget),
+            blocked,
+        )
+    }
+}
+
+/// The function pages can call to show that a probe's script ran.
+const BINDING: &str = "__krypton";
+
+/// A headless browser running behind a proxy of its own.
+pub(crate) struct Running {
+    pub(crate) session: Session,
+    child: Child,
+    profile: PathBuf,
+    stop_proxy: oneshot::Sender<()>,
+    proxy_task: tokio::task::JoinHandle<()>,
+    https_recorded: bool,
+}
+
+impl Running {
+    /// Closes the browser and the proxy. Returns what the gate let
+    /// through and the hosts it blocked.
+    pub(crate) async fn finish(mut self) -> (u64, BTreeMap<String, u64>) {
+        let counts = self.session.close().await;
+        let _ = self.child.kill().await;
+        let _ = self.stop_proxy.send(());
+        let _ = self.proxy_task.await;
+        let _ = std::fs::remove_dir_all(&self.profile);
+        counts
+    }
+}
+
+impl Krypton {
+    /// Starts a headless browser behind a proxy that records as `source`.
+    pub(crate) async fn start_browser(
+        &self,
+        browser: &Path,
+        source: Source,
+        policy: &ScopePolicy,
+        budget: u64,
+        extra_headers: Option<Value>,
+    ) -> Result<Running> {
+        let mut proxy = Proxy::bind(
+            ProxyConfig {
+                listen: "127.0.0.1:0"
+                    .parse()
+                    .map_err(|_| AppError::Invalid("address".into()))?,
+                upstream: self.upstream_proxy()?,
+                ..ProxyConfig::default()
+            },
+            self.capture_sink_as(source),
+        )
+        .await
+        .map_err(|e| AppError::Invalid(format!("could not start the proxy: {e}")))?
+        .with_rewriter(self.rewriter());
+        let mut https_recorded = false;
+        if let Some(ca) = default_ca_dir().and_then(|d| CertificateAuthority::load(&d).ok()) {
+            if let Ok(interceptor) = Interceptor::new(ca) {
+                proxy = proxy.with_interception(
+                    Arc::new(interceptor),
+                    self.intercept_policy(InterceptMode::InScope),
+                );
+                https_recorded = true;
+            }
+        }
+        let proxy_addr = proxy
+            .local_addr()
+            .map_err(|e| AppError::Invalid(e.to_string()))?;
+        let (stop_proxy, stopped) = oneshot::channel::<()>();
+        let proxy_task = tokio::spawn(async move {
+            let _ = proxy
+                .run(async {
+                    let _ = stopped.await;
+                })
+                .await;
+        });
+        let profile =
+            std::env::temp_dir().join(format!("krypton-browser-{}", uuid::Uuid::new_v4().simple()));
+        let started = match spawn_browser(browser, &profile, proxy_addr) {
+            Ok(mut child) => match Session::open(&mut child, policy, budget, extra_headers).await {
+                Ok(session) => Ok((session, child)),
+                Err(e) => {
+                    let _ = child.kill().await;
+                    Err(e)
+                }
+            },
+            Err(e) => Err(e),
+        };
+        match started {
+            Ok((session, child)) => Ok(Running {
+                session,
+                child,
+                profile,
+                stop_proxy,
+                proxy_task,
+                https_recorded,
+            }),
+            Err(e) => {
+                let _ = stop_proxy.send(());
+                let _ = proxy_task.await;
+                let _ = std::fs::remove_dir_all(&profile);
+                Err(e)
+            }
+        }
+    }
+
+    /// Crawls with a headless browser. Only people may: it runs a program
+    /// on this machine.
+    pub async fn browse(&self, actor: &Actor, spec: &BrowseSpec) -> Result<BrowseReport> {
+        if actor.is_agent() {
+            return Err(AppError::NotPermitted(
+                "only a person can start a browser crawl".into(),
+            ));
+        }
+        if spec.seeds.is_empty() || spec.max_pages == 0 || spec.max_requests == 0 {
+            return Err(AppError::Invalid(
+                "a browser crawl needs a seed, and pages and requests above zero".into(),
+            ));
+        }
+        let policy = self.scope()?;
+        for seed in &spec.seeds {
+            if !policy.evaluate_url(seed).is_ok_and(|d| d.is_in_scope()) {
+                return Err(AppError::Invalid(format!("{seed} is not in scope")));
+            }
+        }
+        let browser = spec
+            .browser
+            .clone()
+            .or_else(find_browser)
+            .ok_or_else(no_browser)?;
+        let extra_headers = spec
+            .role
+            .as_deref()
+            .map(|r| role_headers(self, actor, r))
+            .transpose()?;
+        self.audit(
+            AuditEvent::now(actor, "browse.start", AuditOutcome::Allowed)
+                .with_target(spec.seeds.join(", "))
+                .with_detail(format!(
+                    "{} with up to {} pages and {} requests",
+                    browser.display(),
+                    spec.max_pages,
+                    spec.max_requests
+                )),
+        )?;
+        let running = self
+            .start_browser(
+                &browser,
+                Source::Crawler,
+                &policy,
+                spec.max_requests,
+                extra_headers,
+            )
+            .await?;
+        let mut report = crawl(&running.session, &policy, spec).await;
+        report.https_recorded = running.https_recorded;
+        let (allowed, blocked) = running.finish().await;
+        report.requests = allowed;
         report.blocked = blocked.values().sum();
         report.blocked_hosts = blocked;
+        self.audit(
+            AuditEvent::now(actor, "browse.finish", AuditOutcome::Allowed)
+                .with_target(spec.seeds.join(", "))
+                .with_detail(format!(
+                    "{} pages, {} requests, {} blocked",
+                    report.pages, report.requests, report.blocked
+                )),
+        )?;
         Ok(report)
     }
+}
+
+pub(crate) fn no_browser() -> AppError {
+    AppError::Invalid(
+        "no Chrome or Edge found; install one or set KRYPTON_BROWSER to its path".into(),
+    )
+}
+
+/// Starts the browser with a throwaway profile, through the proxy.
+fn spawn_browser(browser: &Path, profile: &Path, proxy: std::net::SocketAddr) -> Result<Child> {
+    Command::new(browser)
+        .args([
+            "--headless=new".to_string(),
+            "--disable-gpu".into(),
+            "--no-first-run".into(),
+            "--no-default-browser-check".into(),
+            "--disable-extensions".into(),
+            "--disable-background-networking".into(),
+            "--disable-component-update".into(),
+            "--disable-sync".into(),
+            "--metrics-recording-only".into(),
+            // The proxy presents KRYPTON's own certificates, which this
+            // throwaway profile does not otherwise trust.
+            "--ignore-certificate-errors".into(),
+            format!("--proxy-server=http://{proxy}"),
+            "--proxy-bypass-list=<-loopback>".into(),
+            format!("--user-data-dir={}", profile.display()),
+            "--remote-debugging-port=0".into(),
+            "about:blank".into(),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| AppError::Invalid(format!("could not start {}: {e}", browser.display())))
+}
+
+/// Opens pages from the seeds outwards, following links in scope.
+async fn crawl(session: &Session, policy: &ScopePolicy, spec: &BrowseSpec) -> BrowseReport {
+    let exclude: Vec<Regex> = default_exclude()
+        .iter()
+        .filter_map(|p| Regex::new(p).ok())
+        .collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut queue: VecDeque<(String, u32)> = VecDeque::new();
+    for seed in &spec.seeds {
+        if let Some(url) = strip_fragment(seed)
+            && seen.insert(url.clone())
+        {
+            queue.push_back((url, 0));
+        }
+    }
+    let mut report = BrowseReport::default();
+    while let Some((url, depth)) = queue.pop_front() {
+        if report.pages >= u64::from(spec.max_pages) || !session.requests_left() {
+            break;
+        }
+        if !session.load(&url, spec.settle).await {
+            continue;
+        }
+        report.pages += 1;
+        let links = session
+            .evaluate("JSON.stringify(Array.from(document.querySelectorAll('a[href],area[href],iframe[src],frame[src]')).map(e => e.href || e.src))")
+            .await
+            .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+            .unwrap_or_default();
+        if depth >= spec.max_depth {
+            continue;
+        }
+        for link in links {
+            let Some(link) = strip_fragment(&link) else {
+                continue;
+            };
+            if exclude.iter().any(|re| re.is_match(&link))
+                || !policy.evaluate_url(&link).is_ok_and(|d| d.is_in_scope())
+            {
+                continue;
+            }
+            if seen.insert(link.clone()) {
+                report.links_found += 1;
+                queue.push_back((link, depth + 1));
+            }
+        }
+    }
+    report
 }
 
 #[cfg(test)]

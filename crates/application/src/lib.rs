@@ -11,6 +11,7 @@ mod browser;
 mod capture;
 mod crawler;
 mod diff;
+mod dom;
 mod export;
 mod holds;
 mod inspector;
@@ -41,6 +42,7 @@ pub use diff::{
     CompareMode, CompareOptions, Comparison, DiffKind, DiffLine, DiffRow, DiffSide,
     compare_content, diff_lines, diff_text,
 };
+pub use dom::{DomScanReport, DomScanSpec};
 pub use export::{EXPORT_FORMAT, ExportManifest, ExportOptions, MergeSummary, NOT_EXPORTED};
 pub use holds::{HoldRules, InterceptSession};
 pub use intercept::InterceptMode;

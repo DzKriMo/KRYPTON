@@ -67,13 +67,15 @@ from `main`.
 | Juice Shop | 5 | 3 | 0 | 201 | 30 s |
 | DVWA | 9 | 8 | 0 | 562 | 150 s |
 | crAPI | 2 | 2 | 0 | 394 | 87 s |
-| Invicti REST API | 4 | 4 | 0 | 424 | 97 s |
-| **All** | **20** | **17** | **0** | | |
+| Invicti REST API | 7 | 7 | 0 | 723 | 666 s |
+| **All** | **23** | **20** | **0** | | |
 
-The Invicti REST API is on the internet, not in Docker, so it was run
-on 7 December 2026 at 5 requests a second with no callback server, which
-it cannot reach. The other three were run again that day after the
-changes below and gave the same results.
+The Invicti REST API is on the internet, not in Docker, so it is run at
+5 requests a second with no callback server, which it cannot reach. Its
+row is from 11 December 2026, after stored values were added to the
+scanner; the site answered slowly that day, about 3 seconds a request,
+which is most of the scan time. The other three were last run on 7
+December, before that change.
 
 ### Juice Shop
 
@@ -129,11 +131,20 @@ do not.
 | Cross-site scripting in the post id | `GET /basic_authentication/api/posts/{n}` `segment 4` | reflected-xss (firm) |
 | Cross-site scripting in the comment id | `GET /basic_authentication/api/comments/{n}` `segment 4` | reflected-xss (firm) |
 | Cross-site scripting in the user name of a user's posts | `GET /basic_authentication/api/users/pgorczany/posts` `segment 4` | reflected-xss (firm) |
+| Stored cross-site scripting in a post's title | `POST /basic_authentication/api/posts` `title` | stored-xss (firm) |
+| Stored cross-site scripting in a post's content | `POST /basic_authentication/api/posts` `content` | stored-xss (firm) |
+| Stored cross-site scripting in a comment | `POST /basic_authentication/api/comments` `comment` | stored-xss (firm) |
 
-All four flaws are in the path. The API answers JSON with
+Four of the flaws are in the path. The API answers JSON with
 `Content-Type: text/html` and copies the path segment into it unencoded,
 so `/posts/a<x>` gives a page a browser will render. The fourth was not
 on our first list; KRYPTON found it and it was checked by hand.
+
+The other three are stored: a post's title and content, and a
+comment, sent as JSON, are kept and shown unencoded in the lists of
+posts and comments, which are served as `text/html`. A victim only has
+to open the list. KRYPTON found these once it looked for stored values;
+they were checked by hand and added to the list.
 
 The same API also copies JSON request bodies into its answers as HTML.
 A page on another site cannot send a JSON body without a CORS preflight,
@@ -183,7 +194,7 @@ lasts; `OAST_PORT` changes it.
 
 ## Limits of this benchmark
 
-- Four applications, twenty flaws. It shows what works and what does
+- Four applications, twenty-three flaws. It shows what works and what does
   not, not a rate to expect on other software.
 - The lists are ours. They follow each project's own documentation of
   its flaws, limited to KRYPTON's classes; another reviewer could draw

@@ -24,6 +24,24 @@
       "class": "xss",
       "location": "GET /basic_authentication/api/users/pgorczany/posts",
       "parameter": "segment 4"
+    },
+    {
+      "name": "Post title stored and shown unencoded in the post list, served as text/html",
+      "class": "xss",
+      "location": "POST /basic_authentication/api/posts",
+      "parameter": "title"
+    },
+    {
+      "name": "Post content stored and shown unencoded in the post list, served as text/html",
+      "class": "xss",
+      "location": "POST /basic_authentication/api/posts",
+      "parameter": "content"
+    },
+    {
+      "name": "Comment stored and shown unencoded in the comment list, served as text/html",
+      "class": "xss",
+      "location": "POST /basic_authentication/api/comments",
+      "parameter": "comment"
     }
   ]
 }

@@ -368,9 +368,10 @@ async fn drive(
                 if result.error.is_some() {
                     errors += 1;
                 }
-                if let Some((url, bytes)) = response {
-                    work.finished(&result, &url, &bytes);
-                }
+                // Work hears about every send, even one refused before it
+                // left, so it never waits on an answer that will not come.
+                let (url, bytes) = response.unwrap_or_default();
+                work.finished(&result, &url, &bytes);
                 store.insert_job_result(id, &result)?;
                 store.job_progress(id, work.total().min(max), done, errors)?;
             }
