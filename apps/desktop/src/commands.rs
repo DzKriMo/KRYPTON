@@ -294,6 +294,7 @@ pub async fn check_url(
 /// Sends copies of a request so they reach the server together, for race
 /// conditions. Each copy is recorded; responses come back grouped.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn race(
     target: String,
     request: String,
@@ -301,6 +302,7 @@ pub async fn race(
     count: u32,
     role: Option<String>,
     parent: Option<String>,
+    http2: bool,
     state: State<'_, AppState>,
 ) -> Result<krypton_application::RaceReport> {
     let app = state.app()?;
@@ -322,6 +324,7 @@ pub async fn race(
             count,
             role,
             parent,
+            http2,
         },
         &options,
     )

@@ -7,6 +7,9 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- HTTP/2 single-packet races: `krypton race --http2` and the HTTP/2 box
+  in Repeater send every copy as a stream on one connection and release
+  the final frames together.
 - Active checks for web cache poisoning through unkeyed forwarding
   headers (on a cache-busted URL, so no one else is served the probe),
   OAuth `redirect_uri` that is not checked, and HTTP request smuggling

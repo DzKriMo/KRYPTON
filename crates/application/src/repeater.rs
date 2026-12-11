@@ -260,7 +260,7 @@ impl Krypton {
             url,
             host: prepared.host().to_string(),
             port: prepared.port(),
-            protocol: prepared.protocol().to_string(),
+            protocol: sent.protocol.to_string(),
             request_blob,
             request_size: sent.request.total_len,
             request_truncated: sent.request.truncated,

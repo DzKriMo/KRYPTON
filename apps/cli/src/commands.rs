@@ -767,6 +767,7 @@ pub fn race(project: &Path, args: RaceArgs) -> Result<()> {
             count: args.count,
             role: args.role,
             parent,
+            http2: args.http2,
         },
         &options,
     ))?;

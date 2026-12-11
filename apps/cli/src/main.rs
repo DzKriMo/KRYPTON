@@ -899,6 +899,10 @@ struct RaceArgs {
     /// How many copies, 2 to 50.
     #[arg(long, default_value_t = 10)]
     count: u32,
+    /// Send every copy as a stream on one HTTP/2 connection, the final
+    /// frames in one packet. HTTPS targets that speak HTTP/2 only.
+    #[arg(long)]
+    http2: bool,
     /// Send with this role's headers and session.
     #[arg(long)]
     role: Option<String>,

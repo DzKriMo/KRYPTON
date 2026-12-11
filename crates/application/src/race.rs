@@ -29,6 +29,10 @@ pub struct RaceSpec {
     pub role: Option<String>,
     /// The exchange the request came from, if any.
     pub parent: Option<ExchangeId>,
+    /// Send every copy as a stream on one HTTP/2 connection, the final
+    /// frames together, instead of on connections of their own. HTTPS
+    /// targets that speak HTTP/2 only.
+    pub http2: bool,
 }
 
 /// Responses that look the same: status and length.
@@ -84,7 +88,13 @@ impl Krypton {
         let url = prepared[0].url().to_string();
         let decision = self.check_send(actor, "repeater.race", &url)?;
 
-        let sent = client::send_together(&prepared, options).await;
+        let sent = if spec.http2 {
+            client::send_together_h2(&prepared, options)
+                .await
+                .map_err(AppError::Invalid)?
+        } else {
+            client::send_together(&prepared, options).await
+        };
 
         let mut exchanges = Vec::with_capacity(sent.len());
         for (prepared, sent) in prepared.iter().zip(&sent) {

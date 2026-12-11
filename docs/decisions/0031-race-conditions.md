@@ -36,9 +36,13 @@ which is usually longer than the window being raced.
 
 - Limit overruns and double spends can be tested from KRYPTON, and
   their evidence is in history.
-- HTTP/2 single-packet sending, which can bring the gap closer still,
-  is not used: KRYPTON's client speaks HTTP/1.1. The last-byte method is
-  close enough for most races; a race window under a millisecond may be
-  missed.
+- With `--http2` (the HTTP/2 box in Repeater), every copy is a stream on
+  one HTTP/2 connection to an HTTPS target: each is opened and sent but
+  for its final frame, and then the final frames of all streams are
+  queued before the connection is written again, so they leave in one
+  write and usually one packet. That removes the jitter between
+  connections the last-byte method still has. A server that does not
+  speak HTTP/2 is refused before anything is sent. Recorded requests are
+  shown in KRYPTON's HTTP/2 form (ADR 0004).
 - Whether a race succeeded is for a person to judge from the groups and
   the application's state; KRYPTON reports no finding on its own.

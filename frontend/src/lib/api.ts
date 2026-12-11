@@ -617,11 +617,19 @@ export const api = {
   ) =>
     invoke<ExchangeDetail>("send_request", { target, request, parent, raw, tab, useVariables, role }),
 
-  race: (target: string, request: string, raw: boolean, count: number, role: string | null, parent: string | null) =>
+  race: (
+    target: string,
+    request: string,
+    raw: boolean,
+    count: number,
+    role: string | null,
+    parent: string | null,
+    http2 = false,
+  ) =>
     invoke<{
       spread_ms: number;
       groups: { status: number | null; length: number | null; count: number; example: string }[];
-    }>("race", { target, request, raw, count, role, parent }),
+    }>("race", { target, request, raw, count, role, parent, http2 }),
 
   findings: (minSeverity: string, status: string, host: string) =>
     invoke<Finding[]>("findings", { minSeverity, status, host }),

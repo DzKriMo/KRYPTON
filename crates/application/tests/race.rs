@@ -81,6 +81,7 @@ async fn copies_sent_together_overtake_a_check() {
         count: 10,
         role: None,
         parent: None,
+        http2: false,
     };
     let options = default_client_options().expect("options");
     assert!(app.race(&Actor::Mcp(None), &spec, &options).await.is_err());

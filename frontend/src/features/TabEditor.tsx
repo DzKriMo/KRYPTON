@@ -93,13 +93,14 @@ export function TabEditor({
 
   const [raceCount, setRaceCount] = useState(10);
   const [raceSummary, setRaceSummary] = useState<string | null>(null);
+  const [raceH2, setRaceH2] = useState(false);
 
   const race = async () => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const r = await api.race(tab.target, tab.request, tab.raw, raceCount, tab.role, tab.parent);
+      const r = await api.race(tab.target, tab.request, tab.raw, raceCount, tab.role, tab.parent, raceH2);
       const kinds = r.groups
         .map((g) => `${g.count} x ${g.status ?? "no response"} (${g.length ?? 0} bytes)`)
         .join(", ");
@@ -173,6 +174,10 @@ export function TabEditor({
             onChange={(e) => setRaceCount(Number(e.target.value))}
             aria-label="Copies"
           />
+          <label className="check" title="One HTTP/2 connection, the final frames of every copy in one packet">
+            <input type="checkbox" checked={raceH2} onChange={(e) => setRaceH2(e.target.checked)} />
+            HTTP/2
+          </label>
           <button
             className="subtle"
             onClick={() => void race()}

@@ -22,6 +22,8 @@ use crate::io::{read_head, relay_body};
 use crate::origin::{Origin, parse_authority, rewrite_target, split_absolute};
 use crate::upstream::UpstreamProxy;
 
+pub use crate::h2race::send_together_h2;
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum PrepareError {
     #[error("target must be an http:// or https:// URL with no path, got `{0}`")]
@@ -66,11 +68,11 @@ impl ClientOptions {
 
 /// A request that is ready to send. Nothing has touched the network yet.
 pub struct Prepared {
-    origin: Origin,
+    pub(crate) origin: Origin,
     url: String,
     method: String,
     protocol: &'static str,
-    bytes: Vec<u8>,
+    pub(crate) bytes: Vec<u8>,
 }
 
 /// The outcome of sending one request.
@@ -83,6 +85,8 @@ pub struct Sent {
     pub status: Option<u16>,
     /// Set when the exchange did not complete normally.
     pub error: Option<String>,
+    /// The version the request went out as, such as `HTTP/1.1`.
+    pub protocol: &'static str,
 }
 
 /// Whether an error from [`Prepared::send`] happened while connecting, so
@@ -213,6 +217,7 @@ impl Prepared {
             response: (!response.is_empty()).then(|| response.finish()),
             status,
             error,
+            protocol: self.protocol,
         }
     }
 
@@ -293,6 +298,7 @@ impl Prepared {
             response: (!response.is_empty()).then(|| response.finish()),
             status,
             error,
+            protocol: self.protocol,
         }
     }
 
