@@ -512,6 +512,53 @@ pub fn jobs(project: &Path, cmd: JobsCommand) -> Result<()> {
     Ok(())
 }
 
+pub fn sequencer(project: &Path, args: crate::SequencerArgs) -> Result<()> {
+    let app = open(project)?;
+    let id = match &args.job {
+        Some(job) => parse_job(job)?,
+        None => {
+            let from = match (&args.cookie, &args.header, &args.body) {
+                (Some(name), _, _) => krypton_domain::ExtractFrom::Cookie { name: name.clone() },
+                (_, Some(name), _) => krypton_domain::ExtractFrom::Header { name: name.clone() },
+                (_, _, Some(pattern)) => krypton_domain::ExtractFrom::Body {
+                    pattern: pattern.clone(),
+                },
+                _ => anyhow::bail!("say where the token is: --cookie, --header or --body"),
+            };
+            let exchange = args.exchange.as_deref().context("give --exchange")?;
+            let spec = krypton_domain::SequencerSpec {
+                exchange: krypton_domain::ExchangeId::from_uuid(parse_job(exchange)?),
+                from,
+                count: args.count,
+                role: args.role.clone(),
+            };
+            let limits = limits_from(args.rate, args.concurrency, Some(u64::from(args.count)));
+            let options = app.client_options()?;
+            let job = app.start_sequencer(&Actor::Cli, "", &spec, limits, options)?;
+            run_in_foreground(&app, job)?.id
+        }
+    };
+    let r = app.sequencer_report(id)?;
+    println!(
+        "{} samples, {} distinct, {} to {} characters of {} ({} characters seen).",
+        r.samples, r.distinct, r.min_length, r.max_length, r.alphabet, r.alphabet_size
+    );
+    println!(
+        "Entropy: about {:.0} bits over {} changing positions, at most.",
+        r.entropy_bits,
+        r.positions.len()
+    );
+    for test in &r.bit_tests {
+        let mark = if test.passed { "pass" } else { "FAIL" };
+        println!("  {mark}  {}: {}", test.name, test.detail);
+    }
+    for note in &r.notes {
+        println!("  {note}");
+    }
+    println!("Verdict: {}.", r.verdict);
+    Ok(())
+}
+
 pub fn discover(project: &Path, args: crate::DiscoverArgs) -> Result<()> {
     let app = open(project)?;
     let words = match &args.wordlist {

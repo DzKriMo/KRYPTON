@@ -37,3 +37,4 @@ changes, add a new record that supersedes the old one.
 | [0029](0029-dom-xss.md) | DOM-based cross-site scripting | Accepted |
 | [0030](0030-content-discovery.md) | Content discovery | Accepted |
 | [0031](0031-race-conditions.md) | Race conditions | Accepted |
+| [0032](0032-sequencer.md) | The sequencer | Accepted |

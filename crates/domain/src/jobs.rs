@@ -263,6 +263,25 @@ fn default_discover_depth() -> u32 {
     2
 }
 
+/// A token to collect many samples of, for the sequencer (ADR 0032).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequencerSpec {
+    /// The captured exchange whose request hands out the token.
+    pub exchange: ExchangeId,
+    /// Where the token is in the response.
+    pub from: crate::ExtractFrom,
+    /// How many samples to collect.
+    #[serde(default = "default_samples")]
+    pub count: u32,
+    /// Send as this role (ADR 0016).
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
+fn default_samples() -> u32 {
+    200
+}
+
 /// Requests to send again as other roles (ADR 0017).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AccessSpec {

@@ -27,6 +27,7 @@ mod retention;
 mod rewrite;
 mod roles;
 mod scanner;
+mod sequencer;
 mod service;
 mod sitemap;
 mod variables;
@@ -67,6 +68,9 @@ pub use report::{
 pub use retention::{PruneSummary, RetentionPolicy};
 pub use rewrite::{ProjectRewriter, apply_rules};
 pub use scanner::{CallbackPoll, PassiveScan};
+pub use sequencer::{
+    BitTest, MAX_SAMPLES, PositionStat, SequencerReport, analyse as analyse_tokens,
+};
 pub use service::{
     AppError, Krypton, MessagePart, MessageView, Overview, Redaction, SENSITIVE_HEADERS,
 };

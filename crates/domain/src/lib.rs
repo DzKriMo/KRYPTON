@@ -29,7 +29,7 @@ pub use ids::{AuditId, BlobId, ExchangeId, ProjectId};
 pub use jobs::{
     AccessSpec, AccessVerdict, AttackType, CrawlSpec, DiscoverSpec, IntruderSpec, JobLimits,
     JobRecord, JobResult, JobStatus, PayloadProcessor, PayloadSet, PayloadSource, ScanSpec,
-    default_exclude,
+    SequencerSpec, default_exclude,
 };
 pub use project::ProjectInfo;
 pub use repeater::{RepeaterCollection, RepeaterTab, Variable, is_variable_name};

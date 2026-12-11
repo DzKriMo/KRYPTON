@@ -177,25 +177,33 @@ pub(crate) fn absorb(definition: &RoleDefinition, state: &mut RoleState, respons
             state.cookies.insert(name, value.trim().to_string());
         }
     }
-    let text = String::from_utf8_lossy(response);
     for extraction in &definition.extract {
-        let found = match &extraction.from {
-            ExtractFrom::Header { name } => header_values(headers, name).next(),
-            ExtractFrom::Cookie { name } => header_values(headers, "set-cookie").find_map(|c| {
-                let (k, v) = c.split(';').next()?.split_once('=')?;
-                (k.trim() == name).then(|| v.trim().to_string())
-            }),
-            ExtractFrom::Body { pattern } => Regex::new(pattern).ok().and_then(|re| {
-                re.captures(&text)
-                    .and_then(|c| c.get(1).or_else(|| c.get(0)))
-                    .map(|m| m.as_str().to_string())
-            }),
-        };
-        if let Some(value) = found.filter(|v| !v.is_empty()) {
+        if let Some(value) = extract_value(&extraction.from, response).filter(|v| !v.is_empty()) {
             state.values.insert(extraction.name.clone(), value);
         }
     }
     *state != before
+}
+
+/// The value an extraction rule finds in a response: a header, a cookie
+/// the response sets, or the first group of a pattern over all of it.
+pub(crate) fn extract_value(from: &ExtractFrom, response: &[u8]) -> Option<String> {
+    let (headers, _) = split_message(response);
+    match from {
+        ExtractFrom::Header { name } => header_values(headers, name).next(),
+        ExtractFrom::Cookie { name } => header_values(headers, "set-cookie").find_map(|c| {
+            let (k, v) = c.split(';').next()?.split_once('=')?;
+            (k.trim() == name).then(|| v.trim().to_string())
+        }),
+        ExtractFrom::Body { pattern } => {
+            let text = String::from_utf8_lossy(response);
+            Regex::new(pattern).ok().and_then(|re| {
+                re.captures(&text)
+                    .and_then(|c| c.get(1).or_else(|| c.get(0)))
+                    .map(|m| m.as_str().to_string())
+            })
+        }
+    }
 }
 
 /// The method and path of a request, without the query.

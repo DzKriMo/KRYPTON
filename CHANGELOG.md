@@ -7,6 +7,9 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- The sequencer (ADR 0032): `krypton sequencer` collects many samples
+  of a token from a cookie, header or pattern, and reports repeats,
+  counters, per-position entropy and bit tests, with a verdict.
 - Race conditions (ADR 0031): `krypton race` and the Race button in
   Repeater send 2 to 50 copies of a request so they reach the server at
   the same moment, each written but for its last byte until all are

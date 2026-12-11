@@ -100,6 +100,10 @@ enum Command {
     /// copy is written but for its last byte, then the last bytes go out
     /// together. Responses are grouped by status and length.
     Race(RaceArgs),
+    /// Collect many samples of a token the application hands out, such as
+    /// a session cookie or a reset code, and judge how hard the next one
+    /// is to guess.
+    Sequencer(SequencerArgs),
     /// Fill a request template's positions with payloads and send every
     /// request as a job. Positions are marked with pairs of §.
     Intruder(IntruderArgs),
@@ -826,6 +830,37 @@ struct SendArgs {
 }
 
 #[derive(Args)]
+struct SequencerArgs {
+    /// The captured exchange whose request hands out the token.
+    #[arg(long, value_name = "ID", required_unless_present = "job")]
+    exchange: Option<String>,
+    /// The token is this cookie the response sets.
+    #[arg(long, conflicts_with_all = ["header", "body"])]
+    cookie: Option<String>,
+    /// The token is this response header.
+    #[arg(long, conflicts_with = "body")]
+    header: Option<String>,
+    /// The token is the first group of this pattern over the response.
+    #[arg(long)]
+    body: Option<String>,
+    /// How many samples to collect.
+    #[arg(long, default_value_t = 200)]
+    count: u32,
+    /// Send as this role.
+    #[arg(long)]
+    role: Option<String>,
+    /// Judge the samples of an earlier run instead of collecting more.
+    #[arg(long, value_name = "ID")]
+    job: Option<String>,
+    /// Requests per second (at most 50).
+    #[arg(long)]
+    rate: Option<f64>,
+    /// Requests in flight at once (at most 20).
+    #[arg(long)]
+    concurrency: Option<u32>,
+}
+
+#[derive(Args)]
 struct RaceArgs {
     /// A captured exchange whose request to send. Its stored request is
     /// read, which is audited.
@@ -1238,6 +1273,7 @@ fn main() -> anyhow::Result<()> {
         Command::Sitemap(cmd) => commands::sitemap(&cli.project, cmd),
         Command::Send(args) => commands::send(&cli.project, args),
         Command::Race(args) => commands::race(&cli.project, args),
+        Command::Sequencer(args) => jobs::sequencer(&cli.project, args),
         Command::Intruder(args) => jobs::intruder(&cli.project, args),
         Command::Crawl(args) => jobs::crawl(&cli.project, args),
         Command::Browse(args) => jobs::browse(&cli.project, args),
