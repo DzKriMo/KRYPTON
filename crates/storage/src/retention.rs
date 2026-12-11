@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use krypton_domain::{BlobId, ExchangeId, Finding, FindingQuery, Hypothesis};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use time::OffsetDateTime;
 
 use crate::store::{Store, StoreError, to_ms};
@@ -217,6 +217,30 @@ impl Store {
     pub fn clean_blobs(&self, dry_run: bool) -> Result<(u64, u64)> {
         let referenced = self.referenced_blobs()?;
         let (mut files, mut bytes) = (0, 0);
+        let inline: Vec<(String, u64)> = {
+            let conn = self.lock();
+            let mut stmt = conn.prepare("SELECT id, length(data) FROM inline_blobs")?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            rows.into_iter()
+                .map(|(id, len)| (id, u64::try_from(len).unwrap_or(0)))
+                .collect()
+        };
+        for (id, size) in inline {
+            if id
+                .parse::<BlobId>()
+                .is_ok_and(|id| referenced.contains(&id))
+            {
+                continue;
+            }
+            if !dry_run {
+                self.lock()
+                    .execute("DELETE FROM inline_blobs WHERE id = ?1", params![id])?;
+            }
+            files += 1;
+            bytes += size;
+        }
         for (id, path, size) in self.blobs.list()? {
             if id.is_some_and(|id| referenced.contains(&id)) {
                 continue;
@@ -231,6 +255,22 @@ impl Store {
     }
 
     fn remove_blob(&self, id: BlobId) -> Result<u64> {
+        let conn = self.lock();
+        let size: Option<i64> = conn
+            .query_row(
+                "SELECT length(data) FROM inline_blobs WHERE id = ?1",
+                params![id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(size) = size {
+            conn.execute(
+                "DELETE FROM inline_blobs WHERE id = ?1",
+                params![id.to_string()],
+            )?;
+            return Ok(u64::try_from(size).unwrap_or(0));
+        }
+        drop(conn);
         Ok(self.blobs.remove(id)?)
     }
 

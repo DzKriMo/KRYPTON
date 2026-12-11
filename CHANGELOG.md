@@ -7,6 +7,7 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- `bench/perf` measures the proxy's throughput and latency (ADR 0034).
 - HTTP/2 single-packet races: `krypton race --http2` and the HTTP/2 box
   in Repeater send every copy as a stream on one connection and release
   the final frames together.
@@ -183,6 +184,12 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- The proxy is about five times faster while recording (198 to 1,087
+  requests a second in `bench/perf`) and no longer runs out of local
+  ports under load: it keeps upstream connections, stores messages up
+  to 256 KiB in the database (project schema version 14), commits
+  captures in groups, and caches scope, rules and SQL statements
+  (ADR 0034).
 - A DOM check probe that runs is reported as reflected cross-site
   scripting, confirmed in a browser, when the server's own response
   carries it; `dom-xss` is kept for pages that build it from the

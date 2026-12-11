@@ -289,6 +289,14 @@ const MIGRATIONS: &[&str] = &[
         installed_ms  INTEGER NOT NULL
     );
     "#,
+    // Version 14: small blobs kept in the database. A file per blob cost
+    // milliseconds each on Windows, most of the time to record a capture.
+    r#"
+    CREATE TABLE inline_blobs (
+        id    TEXT PRIMARY KEY,
+        data  BLOB NOT NULL
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The schema version this build writes.

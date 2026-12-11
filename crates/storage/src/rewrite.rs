@@ -32,23 +32,28 @@ impl Store {
              VALUES (?1, (SELECT COALESCE(MAX(position) + 1, 0) FROM rewrite_rules), ?2)",
             params![rule.id.to_string(), spec(rule)?],
         )?;
+        self.rules_changed();
         Ok(())
     }
 
     /// Replaces a rule, keeping its position. Returns false if there is no
     /// such rule.
     pub fn update_rewrite_rule(&self, rule: &RewriteRule) -> Result<bool> {
-        Ok(self.lock().execute(
+        let changed = self.lock().execute(
             "UPDATE rewrite_rules SET spec = ?2 WHERE id = ?1",
             params![rule.id.to_string(), spec(rule)?],
-        )? > 0)
+        )? > 0;
+        self.rules_changed();
+        Ok(changed)
     }
 
     /// Returns false if there was no such rule.
     pub fn delete_rewrite_rule(&self, id: Uuid) -> Result<bool> {
-        Ok(self.lock().execute(
+        let changed = self.lock().execute(
             "DELETE FROM rewrite_rules WHERE id = ?1",
             params![id.to_string()],
-        )? > 0)
+        )? > 0;
+        self.rules_changed();
+        Ok(changed)
     }
 }

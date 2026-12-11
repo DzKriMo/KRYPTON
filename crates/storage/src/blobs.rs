@@ -87,13 +87,14 @@ impl BlobStore {
     }
 }
 
-/// Writes to a temporary file first so a crash never leaves a half
-/// written blob under its final name.
+/// Writes through a temporary file and a rename, so a blob is either
+/// whole or absent. It is not forced to disk: a power cut can lose the
+/// last captures, and forcing every blob to disk made the proxy many
+/// times slower on Windows.
 fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("krypton-tmp");
     let mut file = fs::File::create(&tmp)?;
     file.write_all(bytes)?;
-    file.sync_all()?;
     drop(file);
     fs::rename(&tmp, path)
 }

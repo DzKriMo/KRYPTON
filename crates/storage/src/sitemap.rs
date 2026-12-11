@@ -25,12 +25,13 @@ impl Store {
     /// Adds one observation to the index.
     pub fn record_observation(&self, o: &Observation) -> Result<()> {
         let mut conn = self.lock();
-        let tx = conn.transaction()?;
+        // A savepoint, so this also works inside a recording batch.
+        let tx = conn.savepoint()?;
         let at = to_ms(o.at);
         let k = &o.key;
         // In an upsert, every expression sees the row as it was before the
         // update, so the CASEs compare against the previous last_seen_ms.
-        tx.execute(
+        tx.prepare_cached(
             "INSERT INTO endpoints (scheme, host, port, method, path, hits,
                 first_seen_ms, last_seen_ms, last_exchange_id, last_url)
              VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6, ?7, ?8)
@@ -42,77 +43,77 @@ impl Store {
                 last_url = CASE WHEN excluded.last_seen_ms >= last_seen_ms
                     THEN excluded.last_url ELSE last_url END,
                 last_seen_ms = max(last_seen_ms, excluded.last_seen_ms)",
-            params![
-                k.scheme,
-                k.host.to_ascii_lowercase(),
-                k.port,
-                k.method,
-                k.path,
-                at,
-                o.exchange.to_string(),
-                o.url,
-            ],
-        )?;
-        let id: i64 = tx.query_row(
-            "SELECT id FROM endpoints
+        )?
+        .execute(params![
+            k.scheme,
+            k.host.to_ascii_lowercase(),
+            k.port,
+            k.method,
+            k.path,
+            at,
+            o.exchange.to_string(),
+            o.url,
+        ])?;
+        let id: i64 = tx
+            .prepare_cached(
+                "SELECT id FROM endpoints
              WHERE scheme = ?1 AND host = ?2 AND port = ?3 AND method = ?4 AND path = ?5",
-            params![
-                k.scheme,
-                k.host.to_ascii_lowercase(),
-                k.port,
-                k.method,
-                k.path
-            ],
-            |r| r.get(0),
-        )?;
+            )?
+            .query_row(
+                params![
+                    k.scheme,
+                    k.host.to_ascii_lowercase(),
+                    k.port,
+                    k.method,
+                    k.path
+                ],
+                |r| r.get(0),
+            )?;
 
         if let Some(status) = o.status {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO endpoint_statuses (endpoint_id, status, count) VALUES (?1, ?2, 1)
                  ON CONFLICT (endpoint_id, status) DO UPDATE SET count = count + 1",
-                params![id, status],
-            )?;
+            )?
+            .execute(params![id, status])?;
         }
         if let Some(content_type) = &o.content_type {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO endpoint_content_types (endpoint_id, content_type, count)
                  VALUES (?1, ?2, 1)
                  ON CONFLICT (endpoint_id, content_type) DO UPDATE SET count = count + 1",
-                params![id, content_type],
-            )?;
+            )?
+            .execute(params![id, content_type])?;
         }
 
-        let mut known: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM endpoint_params WHERE endpoint_id = ?1",
-            params![id],
-            |r| r.get(0),
-        )?;
+        let mut known: i64 = tx
+            .prepare_cached("SELECT COUNT(*) FROM endpoint_params WHERE endpoint_id = ?1")?
+            .query_row(params![id], |r| r.get(0))?;
         for (location, name) in &o.params {
-            let updated = tx.execute(
-                "UPDATE endpoint_params SET count = count + 1
+            let updated = tx
+                .prepare_cached(
+                    "UPDATE endpoint_params SET count = count + 1
                  WHERE endpoint_id = ?1 AND location = ?2 AND name = ?3",
-                params![id, location.as_str(), name],
-            )?;
+                )?
+                .execute(params![id, location.as_str(), name])?;
             if updated == 0 && to_u64(known)? < MAX_PARAMS_PER_ENDPOINT {
-                tx.execute(
+                tx.prepare_cached(
                     "INSERT INTO endpoint_params (endpoint_id, location, name, count)
                      VALUES (?1, ?2, ?3, 1)",
-                    params![id, location.as_str(), name],
-                )?;
+                )?
+                .execute(params![id, location.as_str(), name])?;
                 known += 1;
             }
         }
 
-        let urls: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM endpoint_urls WHERE endpoint_id = ?1",
-            params![id],
-            |r| r.get(0),
-        )?;
+        let urls: i64 = tx
+            .prepare_cached("SELECT COUNT(*) FROM endpoint_urls WHERE endpoint_id = ?1")?
+            .query_row(params![id], |r| r.get(0))?;
         if to_u64(urls)? < MAX_URLS_PER_ENDPOINT {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT OR IGNORE INTO endpoint_urls (endpoint_id, url) VALUES (?1, ?2)",
-                params![id, o.url],
-            )?;
+            )?
+            .execute(params![id, o.url])?;
         }
         tx.commit()?;
         Ok(())

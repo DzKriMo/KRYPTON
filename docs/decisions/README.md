@@ -39,3 +39,4 @@ changes, add a new record that supersedes the old one.
 | [0031](0031-race-conditions.md) | Race conditions | Accepted |
 | [0032](0032-sequencer.md) | The sequencer | Accepted |
 | [0033](0033-graphql.md) | GraphQL | Accepted |
+| [0034](0034-proxy-speed.md) | Proxy speed | Accepted |

@@ -38,10 +38,19 @@ type Result<T> = std::result::Result<T, StoreError>;
 
 /// Handle to one open project. Safe to share between threads; database
 /// access is serialized through a mutex and each call holds it briefly.
+/// Blobs up to this size are kept in the database.
+const INLINE_LIMIT: usize = 256 * 1024;
+
 #[derive(Debug)]
 pub struct Store {
     root: PathBuf,
     conn: Mutex<Connection>,
+    /// The scope policy last built, reused while its version is current,
+    /// since every captured exchange asks for it.
+    scope_cache: Mutex<Option<ScopePolicy>>,
+    /// Bumped whenever this process changes match-and-replace rules, so
+    /// caches of them in this process know at once.
+    rules_generation: std::sync::atomic::AtomicU64,
     pub(crate) blobs: BlobStore,
 }
 
@@ -54,14 +63,16 @@ impl Store {
         }
         std::fs::create_dir_all(dir.join(BLOB_DIR))?;
         let store = Self::connect(dir)?;
-        store.lock().execute(
-            "INSERT INTO project (singleton, id, name, created_at_ms) VALUES (1, ?1, ?2, ?3)",
-            params![
+        store
+            .lock()
+            .prepare_cached(
+                "INSERT INTO project (singleton, id, name, created_at_ms) VALUES (1, ?1, ?2, ?3)",
+            )?
+            .execute(params![
                 ProjectId::new().to_string(),
                 name,
                 to_ms(OffsetDateTime::now_utc())
-            ],
-        )?;
+            ])?;
         Ok(store)
     }
 
@@ -79,13 +90,40 @@ impl Store {
         // open at once. WAL plus a busy timeout lets them take turns.
         conn.busy_timeout(Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // With WAL, NORMAL keeps the database consistent through a crash
+        // and only a power cut can lose the last transactions, which is
+        // the right trade for captured traffic.
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         migrations::migrate(&mut conn)?;
         Ok(Self {
             root: dir.to_path_buf(),
             conn: Mutex::new(conn),
+            scope_cache: Mutex::new(None),
+            rules_generation: std::sync::atomic::AtomicU64::new(0),
             blobs: BlobStore::new(dir.join(BLOB_DIR)),
         })
+    }
+
+    /// How many times this process has changed match-and-replace rules.
+    pub fn rules_generation(&self) -> u64 {
+        self.rules_generation
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn rules_changed(&self) {
+        self.rules_generation
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Runs `work` inside one transaction on this store's connection, so
+    /// many small writes are committed together. Only for a store no other
+    /// thread writes through at the same time, such as the recorder's own.
+    pub fn batch<T>(&self, work: impl FnOnce() -> T) -> Result<T> {
+        self.lock().execute_batch("BEGIN")?;
+        let out = work();
+        self.lock().execute_batch("COMMIT")?;
+        Ok(out)
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
@@ -100,11 +138,9 @@ impl Store {
 
     pub fn project(&self) -> Result<ProjectInfo> {
         let conn = self.lock();
-        let (id, name, created): (String, String, i64) = conn.query_row(
-            "SELECT id, name, created_at_ms FROM project WHERE singleton = 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
+        let (id, name, created): (String, String, i64) = conn
+            .prepare_cached("SELECT id, name, created_at_ms FROM project WHERE singleton = 1")?
+            .query_row([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(ProjectInfo {
             id: parse_id(&id)?,
             name,
@@ -117,11 +153,15 @@ impl Store {
 
     pub fn scope_policy(&self) -> Result<ScopePolicy> {
         let conn = self.lock();
-        let version: i64 = conn.query_row(
-            "SELECT scope_version FROM project WHERE singleton = 1",
-            [],
-            |r| r.get(0),
-        )?;
+        let version: i64 = conn
+            .prepare_cached("SELECT scope_version FROM project WHERE singleton = 1")?
+            .query_row([], |r| r.get(0))?;
+        let mut cache = self.scope_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(policy) = cache.as_ref()
+            && policy.version() == to_u64(version)?
+        {
+            return Ok(policy.clone());
+        }
         let mut stmt = conn.prepare("SELECT spec FROM scope_rules ORDER BY position")?;
         let rules = stmt
             .query_map([], |r| r.get::<_, String>(0))?
@@ -131,7 +171,9 @@ impl Store {
                     .map_err(|e| StoreError::Corrupt(format!("scope rule: {e}")))
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(ScopePolicy::new(to_u64(version)?, rules))
+        let policy = ScopePolicy::new(to_u64(version)?, rules);
+        *cache = Some(policy.clone());
+        Ok(policy)
     }
 
     /// Appends a rule and returns the new policy version.
@@ -140,11 +182,11 @@ impl Store {
             .map_err(|e| StoreError::Corrupt(format!("scope rule: {e}")))?;
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-        tx.execute(
+        tx.prepare_cached(
             "INSERT INTO scope_rules (id, position, spec)
              VALUES (?1, (SELECT COALESCE(MAX(position), 0) + 1 FROM scope_rules), ?2)",
-            params![rule.id.to_string(), spec],
-        )?;
+        )?
+        .execute(params![rule.id.to_string(), spec])?;
         let version = bump_scope_version(&tx)?;
         tx.commit()?;
         Ok(version)
@@ -155,10 +197,9 @@ impl Store {
     pub fn remove_scope_rule(&self, id: Uuid) -> Result<Option<u64>> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-        let removed = tx.execute(
-            "DELETE FROM scope_rules WHERE id = ?1",
-            params![id.to_string()],
-        )?;
+        let removed = tx
+            .prepare_cached("DELETE FROM scope_rules WHERE id = ?1")?
+            .execute(params![id.to_string()])?;
         if removed == 0 {
             return Ok(None);
         }
@@ -169,19 +210,35 @@ impl Store {
 
     // Blobs ---------------------------------------------------------------
 
+    /// Stores message bytes: in the database up to `INLINE_LIMIT`, as a
+    /// file above it.
     pub fn put_blob(&self, bytes: &[u8]) -> Result<BlobId> {
-        Ok(self.blobs.put(bytes)?)
+        if bytes.len() > INLINE_LIMIT {
+            return Ok(self.blobs.put(bytes)?);
+        }
+        let id = BlobId::new();
+        self.lock()
+            .prepare_cached("INSERT INTO inline_blobs (id, data) VALUES (?1, ?2)")?
+            .execute(params![id.to_string(), bytes])?;
+        Ok(id)
     }
 
     pub fn blob(&self, id: BlobId) -> Result<Vec<u8>> {
-        Ok(self.blobs.get(id)?)
+        let inline: Option<Vec<u8>> = self
+            .lock()
+            .prepare_cached("SELECT data FROM inline_blobs WHERE id = ?1")?
+            .query_row(params![id.to_string()], |r| r.get(0))
+            .optional()?;
+        match inline {
+            Some(bytes) => Ok(bytes),
+            None => Ok(self.blobs.get(id)?),
+        }
     }
 
     // Traffic -------------------------------------------------------------
 
     pub fn insert_exchange(&self, rec: &ExchangeRecord) -> Result<()> {
-        self.lock().execute(
-            "INSERT INTO exchanges (
+        self.lock().prepare_cached("INSERT INTO exchanges (
                 id, source, method, url, host, port, protocol,
                 request_blob, request_size, request_truncated,
                 response_blob, response_size, response_truncated,
@@ -189,8 +246,7 @@ impl Store {
                 original_request_blob, original_request_size,
                 original_response_blob, original_response_size, rewrites, job_id
             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-                ?20, ?21, ?22, ?23, ?24, ?25)",
-            params![
+                ?20, ?21, ?22, ?23, ?24, ?25)")?.execute(params![
                 rec.id.to_string(),
                 rec.source.as_str(),
                 rec.method,
@@ -219,8 +275,7 @@ impl Store {
                     .transpose()
                     .map_err(|e| StoreError::Corrupt(e.to_string()))?,
                 rec.job.map(|j| j.to_string()),
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
@@ -283,22 +338,23 @@ impl Store {
 
     /// Returns `(total, in_scope)` exchange counts.
     pub fn exchange_counts(&self) -> Result<(u64, u64)> {
-        let (total, in_scope): (i64, i64) = self.lock().query_row(
-            "SELECT COUNT(*), COALESCE(SUM(in_scope), 0) FROM exchanges",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+        let (total, in_scope): (i64, i64) = self
+            .lock()
+            .prepare_cached("SELECT COUNT(*), COALESCE(SUM(in_scope), 0) FROM exchanges")?
+            .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok((to_u64(total)?, to_u64(in_scope)?))
     }
 
     // WebSocket messages --------------------------------------------------
 
     pub fn insert_ws_message(&self, message: &WsMessage) -> Result<()> {
-        self.lock().execute(
-            "INSERT INTO ws_messages (exchange_id, seq, direction, opcode, payload, size,
+        self.lock()
+            .prepare_cached(
+                "INSERT INTO ws_messages (exchange_id, seq, direction, opcode, payload, size,
                 truncated, compressed, injected, at_ms)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
+            )?
+            .execute(params![
                 message.exchange.to_string(),
                 to_i64(message.seq)?,
                 message.direction.as_str(),
@@ -309,8 +365,7 @@ impl Store {
                 message.compressed,
                 message.injected,
                 to_ms(message.at),
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
@@ -370,11 +425,10 @@ impl Store {
     }
 
     pub fn ws_message_count(&self, exchange: ExchangeId) -> Result<u64> {
-        let count: i64 = self.lock().query_row(
-            "SELECT COUNT(*) FROM ws_messages WHERE exchange_id = ?1",
-            params![exchange.to_string()],
-            |r| r.get(0),
-        )?;
+        let count: i64 = self
+            .lock()
+            .prepare_cached("SELECT COUNT(*) FROM ws_messages WHERE exchange_id = ?1")?
+            .query_row(params![exchange.to_string()], |r| r.get(0))?;
         to_u64(count)
     }
 
@@ -383,36 +437,37 @@ impl Store {
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .lock()
-            .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                params![key],
-                |r| r.get(0),
-            )
+            .prepare_cached("SELECT value FROM settings WHERE key = ?1")?
+            .query_row(params![key], |r| r.get(0))
             .optional()?)
     }
 
     pub fn clear_setting(&self, key: &str) -> Result<()> {
         self.lock()
-            .execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+            .prepare_cached("DELETE FROM settings WHERE key = ?1")?
+            .execute(params![key])?;
         Ok(())
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.lock().execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+        self.lock()
+            .prepare_cached(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        )?;
+            )?
+            .execute(params![key, value])?;
         Ok(())
     }
 
     // Audit ---------------------------------------------------------------
 
     pub fn append_audit(&self, event: &AuditEvent) -> Result<()> {
-        self.lock().execute(
-            "INSERT INTO audit_log (id, at_ms, actor, action, target, outcome, detail)
+        self.lock()
+            .prepare_cached(
+                "INSERT INTO audit_log (id, at_ms, actor, action, target, outcome, detail)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
+            )?
+            .execute(params![
                 event.id.to_string(),
                 to_ms(event.at),
                 event.actor,
@@ -420,8 +475,7 @@ impl Store {
                 event.target,
                 event.outcome.as_str(),
                 event.detail,
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
@@ -586,15 +640,11 @@ impl RawExchange {
 }
 
 fn bump_scope_version(tx: &rusqlite::Transaction<'_>) -> Result<u64> {
-    tx.execute(
-        "UPDATE project SET scope_version = scope_version + 1 WHERE singleton = 1",
-        [],
-    )?;
-    let version: i64 = tx.query_row(
-        "SELECT scope_version FROM project WHERE singleton = 1",
-        [],
-        |r| r.get(0),
-    )?;
+    tx.prepare_cached("UPDATE project SET scope_version = scope_version + 1 WHERE singleton = 1")?
+        .execute([])?;
+    let version: i64 = tx
+        .prepare_cached("SELECT scope_version FROM project WHERE singleton = 1")?
+        .query_row([], |r| r.get(0))?;
     to_u64(version)
 }
 

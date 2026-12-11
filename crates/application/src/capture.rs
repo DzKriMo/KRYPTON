@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use krypton_domain::{ExchangeId, ExchangeRecord, Source, WsDirection, WsMessage};
 use krypton_proxy::{
@@ -11,9 +12,26 @@ use crate::plugins::PluginHost;
 use crate::scanner;
 use crate::sitemap::{self, ExchangeView};
 
+/// Most captures written in one transaction.
+const MAX_BATCH: usize = 256;
+
+/// A capture waiting to be written, and who to tell when it is.
+type Job = (CapturedExchange, SyncSender<()>);
+
 /// Stores proxy captures, marking each one in or out of scope using the
 /// policy that is current when the exchange finishes.
+///
+/// Captures are written by a thread of the recorder's own, on a database
+/// connection of its own, which commits every capture waiting at that
+/// moment in one transaction. Each caller still waits until its capture
+/// is committed, so a slow disk slows the client down instead of growing
+/// a queue; many clients at once share one commit.
 pub struct ProxyRecorder {
+    writer: Writer,
+    queue: Option<SyncSender<Job>>,
+}
+
+struct Writer {
     store: Arc<Store>,
     plugins: Arc<PluginHost>,
     source: Source,
@@ -21,10 +39,70 @@ pub struct ProxyRecorder {
 
 impl ProxyRecorder {
     pub(crate) fn new(store: Arc<Store>, plugins: Arc<PluginHost>, source: Source) -> Self {
+        // The writer's own connection; if it cannot be opened, captures are
+        // written one at a time through the shared one.
+        let own = Store::open(store.root()).ok().map(Arc::new);
+        let queue = own.map(|own| {
+            let (queue, jobs) = sync_channel::<Job>(MAX_BATCH * 4);
+            let writer = Writer {
+                store: own,
+                plugins: Arc::clone(&plugins),
+                source,
+            };
+            std::thread::Builder::new()
+                .name("krypton-recorder".into())
+                .spawn(move || writer.run(&jobs))
+                .map(|_| queue)
+                .ok()
+        });
         Self {
-            store,
-            plugins,
-            source,
+            writer: Writer {
+                store,
+                plugins,
+                source,
+            },
+            queue: queue.flatten(),
+        }
+    }
+}
+
+impl Writer {
+    fn run(&self, jobs: &Receiver<Job>) {
+        while let Ok(first) = jobs.recv() {
+            let mut batch = vec![first];
+            while batch.len() < MAX_BATCH {
+                match jobs.try_recv() {
+                    Ok(job) => batch.push(job),
+                    Err(_) => break,
+                }
+            }
+            let mut done = Vec::with_capacity(batch.len());
+            let written = self.store.batch(|| {
+                for (exchange, waiting) in batch {
+                    self.write(exchange);
+                    done.push(waiting);
+                }
+            });
+            if let Err(e) = written {
+                error!("could not commit captured exchanges: {e}");
+            }
+            for waiting in done {
+                let _ = waiting.send(());
+            }
+        }
+    }
+
+    fn write(&self, exchange: CapturedExchange) {
+        match self.store_exchange(exchange) {
+            Ok(r) => debug!(
+                id = %r.id,
+                method = %r.method,
+                url = %r.url,
+                status = ?r.status_code,
+                in_scope = r.in_scope,
+                "captured"
+            ),
+            Err(e) => error!("could not store captured exchange: {e}"),
         }
     }
 
@@ -106,6 +184,7 @@ impl ProxyRecorder {
 
 impl CaptureSink for ProxyRecorder {
     fn record_ws(&self, message: CapturedWsMessage) {
+        let store = &self.writer.store;
         let message = WsMessage {
             exchange: ExchangeId::from_uuid(message.exchange),
             seq: message.seq,
@@ -121,22 +200,22 @@ impl CaptureSink for ProxyRecorder {
             injected: message.injected,
             at: message.at,
         };
-        if let Err(e) = self.store.insert_ws_message(&message) {
+        if let Err(e) = store.insert_ws_message(&message) {
             error!("could not store WebSocket message: {e}");
         }
     }
 
     fn record(&self, exchange: CapturedExchange) {
-        match self.store_exchange(exchange) {
-            Ok(r) => debug!(
-                id = %r.id,
-                method = %r.method,
-                url = %r.url,
-                status = ?r.status_code,
-                in_scope = r.in_scope,
-                "captured"
-            ),
-            Err(e) => error!("could not store captured exchange: {e}"),
+        let Some(queue) = &self.queue else {
+            self.writer.write(exchange);
+            return;
+        };
+        let (waiting, done) = sync_channel(1);
+        match queue.send((exchange, waiting)) {
+            Ok(()) => {
+                let _ = done.recv();
+            }
+            Err(e) => self.writer.write(e.0.0),
         }
     }
 }

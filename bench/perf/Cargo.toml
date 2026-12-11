@@ -1,0 +1,16 @@
+[package]
+name = "krypton-perf"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Measures an intercepting proxy: throughput and latency of plain requests through it"
+
+[dependencies]
+krypton-proxy = { path = "../../crates/proxy" }
+krypton-storage = { path = "../../crates/storage" }
+krypton-application = { path = "../../crates/application" }
+krypton-domain = { path = "../../crates/domain" }
+krypton-scope = { path = "../../crates/scope" }
+uuid = { version = "1", features = ["v4"] }
+time = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "time", "sync"] }

@@ -1,7 +1,8 @@
 //! Match-and-replace rules (ADR 0011): managing them, and applying them to
 //! proxied traffic through the proxy's [`Rewriter`] hook.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use krypton_domain::{Actor, AuditEvent, AuditOutcome, RewriteAction, RewriteRule, RuleTarget};
 use krypton_proxy::client::ClientOptions;
@@ -218,30 +219,52 @@ pub fn apply_rules(
     (head, new_body, applied)
 }
 
-/// Applies a project's rules to proxied traffic. Rules and scope are read
-/// for every message, so changes apply to the next request.
+/// How long rules read from the project are used before reading again.
+/// Changes made in this process apply at once; changes from another
+/// process, such as the desktop app while the CLI proxy runs, within this.
+const RULES_FRESH: Duration = Duration::from_millis(500);
+
+/// The rules last read: when, at which generation, and what.
+type CachedRules = (Instant, u64, Arc<Vec<RewriteRule>>);
+
+/// Applies a project's rules to proxied traffic.
 pub struct ProjectRewriter {
     store: Arc<Store>,
+    cache: Mutex<Option<CachedRules>>,
 }
 
 impl ProjectRewriter {
     pub(crate) fn new(store: Arc<Store>) -> Self {
-        Self { store }
+        Self {
+            store,
+            cache: Mutex::new(None),
+        }
+    }
+
+    fn rules(&self) -> Arc<Vec<RewriteRule>> {
+        let generation = self.store.rules_generation();
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, seen, rules)) = cache.as_ref()
+            && *seen == generation
+            && at.elapsed() < RULES_FRESH
+        {
+            return Arc::clone(rules);
+        }
+        let rules = Arc::new(self.store.rewrite_rules().unwrap_or_else(|e| {
+            warn!("could not read rewrite rules: {e}");
+            Vec::new()
+        }));
+        *cache = Some((Instant::now(), generation, Arc::clone(&rules)));
+        rules
     }
 
     /// Enabled rules for this direction that apply to `url`.
     fn rules_for(&self, direction: RewriteDirection, url: &str) -> Vec<RewriteRule> {
         let target = target_of(direction);
-        let rules = match self.store.rewrite_rules() {
-            Ok(rules) => rules,
-            Err(e) => {
-                warn!("could not read rewrite rules: {e}");
-                return Vec::new();
-            }
-        };
+        let rules = self.rules();
         let mut in_scope = None;
         rules
-            .into_iter()
+            .iter()
             .filter(|r| r.enabled && r.target == target)
             .filter(|r| {
                 !r.in_scope_only
@@ -251,15 +274,14 @@ impl ProjectRewriter {
                             .is_ok_and(|p| p.evaluate_url(url).is_ok_and(|d| d.is_in_scope()))
                     })
             })
+            .cloned()
             .collect()
     }
 }
 
 impl Rewriter for ProjectRewriter {
     fn active(&self) -> bool {
-        self.store
-            .rewrite_rules()
-            .is_ok_and(|rules| rules.iter().any(|r| r.enabled))
+        self.rules().iter().any(|r| r.enabled)
     }
 
     fn wants(&self, direction: RewriteDirection, url: &str) -> Wants {

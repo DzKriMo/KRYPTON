@@ -35,6 +35,17 @@ use crate::{auth, h2relay, ws};
 
 type Conn = BufReader<BoxStream>;
 
+/// An upstream connection kept open after a response, for the next request
+/// on the same client connection to the same origin.
+struct Pooled {
+    key: String,
+    conn: Conn,
+}
+
+fn pool_key(origin: &Origin) -> String {
+    format!("{}:{}:{}", origin.host, origin.port, origin.tls.is_some())
+}
+
 /// First byte of a TLS handshake record.
 const TLS_HANDSHAKE: u8 = 0x16;
 
@@ -56,6 +67,7 @@ pub async fn serve(stream: TcpStream, context: Arc<Context>) {
 
 async fn session(mut client: Conn, mode: Mode, context: &Arc<Context>) {
     let config = &context.config;
+    let mut pool: Option<Pooled> = None;
     loop {
         let head_bytes =
             match read_head(&mut client, config.max_head_bytes, config.idle_timeout).await {
@@ -120,7 +132,16 @@ async fn session(mut client: Conn, mode: Mode, context: &Arc<Context>) {
                 return;
             }
         };
-        if !forward(&mut client, head, head_bytes, destination, context).await {
+        if !forward(
+            &mut client,
+            head,
+            head_bytes,
+            destination,
+            &mut pool,
+            context,
+        )
+        .await
+        {
             return;
         }
     }
@@ -224,6 +245,7 @@ async fn forward(
     head: RequestHead,
     head_bytes: Vec<u8>,
     destination: Destination,
+    pool: &mut Option<Pooled>,
     context: &Context,
 ) -> bool {
     let id = Uuid::new_v4();
@@ -238,6 +260,7 @@ async fn forward(
         &head_bytes,
         &destination,
         &mut recording,
+        pool,
         context,
     )
     .await;
@@ -579,6 +602,7 @@ async fn exchange(
     head_bytes: &[u8],
     destination: &Destination,
     recording: &mut Recording,
+    pool: &mut Option<Pooled>,
     context: &Context,
 ) -> Result<Done, Failure> {
     let config = &context.config;
@@ -593,53 +617,90 @@ async fn exchange(
         .as_ref()
         .map_or(head.method.as_str(), |(_, m)| m.as_str());
 
-    let stream = destination
-        .origin
-        .connect(config.connect_timeout, config.upstream.as_ref())
-        .await
-        .map_err(|e| Failure::reply(e.status, e.message))?;
-    let mut upstream = BufReader::new(stream);
-
     let upstream_error =
         |e: std::io::Error| Failure::reply(502, format!("forwarding request failed: {e}"));
-    match &prepared {
-        Some((bytes, _)) => upstream
-            .get_mut()
-            .write_all(bytes)
-            .await
-            .map_err(upstream_error)?,
-        None => {
-            let (head_out, changed_by_proxy) = upstream_head(head, head_bytes, destination);
-            if changed_by_proxy {
-                let mut sent = Capture::new(config.max_capture_bytes);
-                sent.push(&head_out);
-                recording.original = Some(std::mem::replace(&mut recording.request, sent));
-            }
-            upstream
-                .get_mut()
-                .write_all(&head_out)
-                .await
-                .map_err(upstream_error)?;
-            relay_body(
-                client,
-                upstream.get_mut(),
-                request_framing,
-                &mut recording.request,
-                config.idle_timeout,
-            )
-            .await
-            .map_err(upstream_error)?;
-        }
+    let key = pool_key(&destination.origin);
+    let mut reusable = pool.take().filter(|p| p.key == key).map(|p| p.conn);
+    // A kept connection the server has since closed fails at once; the
+    // request goes again on a fresh one, but only when nothing of its body
+    // was streamed from the client, so nothing is sent twice.
+    let replayable =
+        prepared.is_some() || matches!(request_framing, Framing::None | Framing::Length(0));
+    let head_out = prepared
+        .is_none()
+        .then(|| upstream_head(head, head_bytes, destination));
+    if let Some((head_out, true)) = &head_out {
+        let mut sent = Capture::new(config.max_capture_bytes);
+        sent.push(head_out);
+        recording.original = Some(std::mem::replace(&mut recording.request, sent));
     }
-    upstream.get_mut().flush().await.map_err(upstream_error)?;
+    let (mut upstream, first_head) = loop {
+        let reused = reusable.is_some();
+        let mut upstream = match reusable.take() {
+            Some(conn) => conn,
+            None => BufReader::new(
+                destination
+                    .origin
+                    .connect(config.connect_timeout, config.upstream.as_ref())
+                    .await
+                    .map_err(|e| Failure::reply(e.status, e.message))?,
+            ),
+        };
+        let sent = match (&prepared, &head_out) {
+            (Some((bytes, _)), _) => upstream.get_mut().write_all(bytes).await,
+            (None, Some((head_out, _))) => match upstream.get_mut().write_all(head_out).await {
+                Ok(()) => relay_body(
+                    client,
+                    upstream.get_mut(),
+                    request_framing,
+                    &mut recording.request,
+                    config.idle_timeout,
+                )
+                .await
+                .map(|_| ()),
+                Err(e) => Err(e),
+            },
+            (None, None) => Ok(()),
+        };
+        let sent = match sent {
+            Ok(()) => upstream.get_mut().flush().await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = sent {
+            if reused && replayable {
+                continue;
+            }
+            return Err(upstream_error(e));
+        }
+        match read_head(&mut upstream, config.max_head_bytes, config.idle_timeout).await {
+            Ok(Some(response_head)) => break (upstream, response_head),
+            Ok(None) | Err(_) if reused && replayable => continue,
+            Ok(None) => {
+                return Err(Failure::reply(
+                    502,
+                    "upstream closed the connection without responding",
+                ));
+            }
+            Err(e) => {
+                return Err(Failure::reply(
+                    502,
+                    format!("bad response from upstream: {e}"),
+                ));
+            }
+        }
+    };
 
+    let mut next_head = Some(first_head);
     loop {
-        let response_head = read_head(&mut upstream, config.max_head_bytes, config.idle_timeout)
-            .await
-            .map_err(|e| Failure::reply(502, format!("bad response from upstream: {e}")))?
-            .ok_or_else(|| {
-                Failure::reply(502, "upstream closed the connection without responding")
-            })?;
+        let response_head = match next_head.take() {
+            Some(response_head) => response_head,
+            None => read_head(&mut upstream, config.max_head_bytes, config.idle_timeout)
+                .await
+                .map_err(|e| Failure::reply(502, format!("bad response from upstream: {e}")))?
+                .ok_or_else(|| {
+                    Failure::reply(502, "upstream closed the connection without responding")
+                })?,
+        };
         let parsed = parse_response_head(&response_head)
             .map_err(|e| Failure::reply(502, format!("bad response from upstream: {e}")))?
             .ok_or_else(|| Failure::reply(502, "incomplete response head from upstream"))?;
@@ -748,10 +809,15 @@ async fn exchange(
         }
         client.get_mut().flush().await.map_err(client_gone)?;
 
+        let server_keeps = parsed.keeps_alive() && framing != Framing::UntilClose;
+        if server_keeps {
+            *pool = Some(Pooled {
+                key,
+                conn: upstream,
+            });
+        }
         return Ok(Done::Complete {
-            keep_alive: head.keeps_alive()
-                && parsed.keeps_alive()
-                && framing != Framing::UntilClose,
+            keep_alive: head.keeps_alive() && server_keeps,
         });
     }
 }

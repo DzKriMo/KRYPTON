@@ -151,38 +151,39 @@ impl Store {
         let key = o.key();
         let conn = self.lock();
         let existing: Option<(String, String, i64, i64, String)> = conn
-            .query_row(
+            .prepare_cached(
                 "SELECT id, evidence, severity, confidence, status FROM findings WHERE key = ?1",
-                params![key],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
+            )?
+            .query_row(params![key], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
             .optional()?;
         let Some((id, evidence, severity, confidence, status)) = existing else {
             let id = Uuid::new_v4();
             let evidence: Vec<&Evidence> = o.evidence.iter().take(MAX_EVIDENCE).collect();
-            conn.execute(
+            conn.prepare_cached(
                 "INSERT INTO findings (id, key, check_id, title, severity, confidence, host,
                     location, detail, description, remediation, reproduction, evidence, count,
                     status, first_ms, last_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 1, 'open',
                     ?14, ?14)",
-                params![
-                    id.to_string(),
-                    key,
-                    o.check,
-                    o.title,
-                    rank(&SEVERITIES, &o.severity),
-                    rank(&CONFIDENCES, &o.confidence),
-                    o.host,
-                    o.location,
-                    o.detail,
-                    o.description,
-                    o.remediation,
-                    json(&o.reproduction)?,
-                    json(&evidence)?,
-                    now,
-                ],
-            )?;
+            )?
+            .execute(params![
+                id.to_string(),
+                key,
+                o.check,
+                o.title,
+                rank(&SEVERITIES, &o.severity),
+                rank(&CONFIDENCES, &o.confidence),
+                o.host,
+                o.location,
+                o.detail,
+                o.description,
+                o.remediation,
+                json(&o.reproduction)?,
+                json(&evidence)?,
+                now,
+            ])?;
             return Ok((id, true));
         };
         let mut kept: Vec<Evidence> = parse(&evidence, "evidence")?;
@@ -196,19 +197,19 @@ impl Store {
         } else {
             status
         };
-        conn.execute(
+        conn.prepare_cached(
             "UPDATE findings SET count = count + 1, last_ms = ?2, evidence = ?3,
                 severity = ?4, confidence = ?5, status = ?6
              WHERE id = ?1",
-            params![
-                id,
-                now,
-                json(&kept)?,
-                severity.max(rank(&SEVERITIES, &o.severity)),
-                confidence.max(rank(&CONFIDENCES, &o.confidence)),
-                status,
-            ],
-        )?;
+        )?
+        .execute(params![
+            id,
+            now,
+            json(&kept)?,
+            severity.max(rank(&SEVERITIES, &o.severity)),
+            confidence.max(rank(&CONFIDENCES, &o.confidence)),
+            status,
+        ])?;
         let id = id
             .parse()
             .map_err(|_| StoreError::Corrupt(format!("finding id `{id}`")))?;
@@ -220,12 +221,10 @@ impl Store {
     /// whether it was added.
     pub fn import_finding(&self, f: &Finding) -> Result<bool> {
         let key = format!("{}|{}|{}|{}", f.check, f.host, f.location, f.detail);
-        let added = self.lock().execute(
-            "INSERT OR IGNORE INTO findings (id, key, check_id, title, severity, confidence, host,
+        let added = self.lock().prepare_cached("INSERT OR IGNORE INTO findings (id, key, check_id, title, severity, confidence, host,
                 location, detail, description, remediation, reproduction, evidence, count,
                 status, first_ms, last_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
-            params![
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)")?.execute(params![
                 f.id.to_string(),
                 key,
                 f.check,
@@ -243,8 +242,7 @@ impl Store {
                 f.status.as_str(),
                 to_ms(f.first_seen),
                 to_ms(f.last_seen),
-            ],
-        )?;
+            ])?;
         Ok(added == 1)
     }
 
@@ -263,11 +261,8 @@ impl Store {
         );
         let conn = self.lock();
         let (id, status, evidence, count, first, last): (String, String, String, i64, i64, i64) =
-            conn.query_row(
-                "SELECT id, status, evidence, count, first_ms, last_ms FROM findings WHERE key = ?1",
-                params![key],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
-            )?;
+            conn.prepare_cached("SELECT id, status, evidence, count, first_ms, last_ms FROM findings WHERE key = ?1")?.query_row(params![key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
         let mut kept: Vec<Evidence> = parse(&evidence, "evidence")?;
         for e in &theirs.evidence {
             if kept.len() < MAX_EVIDENCE && !kept.iter().any(|k| k.exchange == e.exchange) {
@@ -292,18 +287,18 @@ impl Store {
                 },
             )
         };
-        conn.execute(
+        conn.prepare_cached(
             "UPDATE findings SET evidence = ?2, count = ?3, first_ms = ?4, last_ms = ?5,
                 status = ?6 WHERE id = ?1",
-            params![
-                id,
-                json(&kept)?,
-                count.max(to_i64(theirs.count)?),
-                first.min(to_ms(theirs.first_seen)),
-                last.max(to_ms(theirs.last_seen)),
-                next.as_str(),
-            ],
-        )?;
+        )?
+        .execute(params![
+            id,
+            json(&kept)?,
+            count.max(to_i64(theirs.count)?),
+            first.min(to_ms(theirs.first_seen)),
+            last.max(to_ms(theirs.last_seen)),
+            next.as_str(),
+        ])?;
         Ok(outcome)
     }
 
@@ -347,9 +342,10 @@ impl Store {
     }
 
     pub fn set_finding_status(&self, id: Uuid, status: FindingStatus) -> Result<bool> {
-        Ok(self.lock().execute(
-            "UPDATE findings SET status = ?2 WHERE id = ?1",
-            params![id.to_string(), status.as_str()],
-        )? > 0)
+        Ok(self
+            .lock()
+            .prepare_cached("UPDATE findings SET status = ?2 WHERE id = ?1")?
+            .execute(params![id.to_string(), status.as_str()])?
+            > 0)
     }
 }

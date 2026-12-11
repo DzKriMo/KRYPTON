@@ -134,8 +134,10 @@ fn old_history_goes_and_evidence_stays() {
     for gone in [old, outside_old] {
         assert!(!left.contains(&gone));
     }
-    // Two exchanges with a request and a response each, and the stray file.
-    assert_eq!(blob_files(dir.path()), files_before - 5);
+    // Small messages are kept in the database, so the only file was the
+    // stray one, which is gone; the removed messages show in done.bytes.
+    assert_eq!(files_before, 1);
+    assert_eq!(blob_files(dir.path()), 0);
 
     let audit = app.audit_log(20, 0).expect("audit");
     assert!(audit.iter().any(|e| e.action == "history.prune"));
