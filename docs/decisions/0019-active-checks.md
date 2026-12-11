@@ -16,7 +16,8 @@ what meets it.
    `scanner`. It takes captured exchanges and tests each query and
    form-body parameter, each string and number in a JSON body (nested ones
    too, the first item of an array, at most 20 a body), up to three path
-   segments, up to five cookies, and the `User-Agent`, `Referer` and
+   segments, the text of each XML element (at most 20), up to five
+   cookies, and the `User-Agent`, `Referer` and
    `X-Forwarded-For` headers when present, one at a time, leaving the
    rest of the request as captured. A cookie or header is tested once per
    host, since it is usually read the same way on every page, and only
@@ -43,6 +44,9 @@ what meets it.
    | `path-traversal` | A traversal path returns text only a system file contains (`root:x:0:0:` from `/etc/passwd`, or the header of `win.ini`), absent from the baseline. | certain |
    | `open-redirect` | The response is a redirect whose `Location` host is `krypton-redirect.invalid`, a name that can never resolve, or a name under it. Besides the plain address, the probes try `//host`, `/\host`, and, when the captured value is an address, putting it in the query, in front of an `@`, and in front of the name, which get past checks that only look at how an address starts or what it contains. | certain |
    | `template-injection` | An expression such as `{{7*191}}` comes back as `1337`, and a second, different one (`7*293`) comes back as `2051`. | certain |
+   | `xxe` | An external entity declared in an XML body and placed in its first element returns text only a system file contains, absent from the baseline. With a callback server, an entity pointed at it is also tried, reported when the server is contacted. | certain |
+   | `jwt-signature` | The request's token (Authorization header, or else a cookie) is accepted with its signature changed, or with `alg: none` and no signature, giving the baseline's response, while a request with no valid token is refused. Tried on up to three requests per host, without the role, whose own token would replace the probe. | firm |
+   | `host-header-injection` | With `X-Forwarded-Host: krypton-host.invalid` added, that name shows up in an address in the response (`//krypton-host.invalid` or the `Location` header), and the baseline does not have it. Reported once per host. | firm |
    | `command-injection` | A shell arithmetic probe such as `;echo kr$((7*191))kr` comes back evaluated, and a second, different one does too. | certain |
 
 6. **Stored values are looked for after the probes.** Once every probe

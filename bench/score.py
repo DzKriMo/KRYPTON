@@ -30,6 +30,9 @@ CLASSES = {
     "command-injection": "cmdi",
     "command-injection-blind": "cmdi",
     "ssrf": "ssrf",
+    "xxe": "xxe",
+    "jwt-signature": "jwt",
+    "host-header-injection": "host",
 }
 
 

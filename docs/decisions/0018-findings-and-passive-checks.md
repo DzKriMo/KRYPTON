@@ -32,7 +32,8 @@ what has been fixed.
    security headers (HSTS, CSP, framing, `nosniff`), cookie flags, CORS
    that trusts other origins with credentials, error messages and stack
    traces, secrets and internal addresses in responses, software versions
-   in headers, directory listings, unsigned or non-expiring JWTs,
+   in headers, directory listings, unsigned or non-expiring JWTs, JWTs whose HMAC secret is on a short
+   list of common ones (checked offline, no request sent),
    sensitive parameters in URLs, and mixed content. Compressed and chunked
    bodies are decoded first.
 5. **Every finding says how to reproduce it** and names the exchanges that

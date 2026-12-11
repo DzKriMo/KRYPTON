@@ -7,6 +7,12 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Active checks for XML external entities (in band, and blind with a
+  callback server), JWT signatures that are not verified or accept
+  `alg: none`, and Host header injection through `X-Forwarded-Host`.
+  XML element text is tested as a parameter.
+- A passive check for JWTs signed with a common HMAC secret, tried
+  offline.
 - A role's login can have a first request, such as a GET of the login
   page, whose cookies go with the login and whose CSRF token can be sent
   in it as `{{name}}` (desktop Roles page, `prepare` in a role file).

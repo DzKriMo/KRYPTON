@@ -36,6 +36,9 @@ pub const CHECKS: &[&str] = &[
     "command-injection-blind",
     "stored-xss",
     "stored-template-injection",
+    "xxe",
+    "jwt-signature",
+    "host-header-injection",
 ];
 
 /// Checks that need a callback server (ADR 0020).
@@ -141,6 +144,32 @@ static NOT_REVISITED: LazyLock<Regex> = LazyLock::new(|| {
         .expect("pattern")
 });
 
+/// Where the Host header probe points. `.invalid` never resolves.
+const HOST_PROBE: &str = "krypton-host.invalid";
+
+/// Files an external XML entity is pointed at.
+const XXE_FILES: &[&str] = &["file:///etc/passwd", "file:///c:/windows/win.ini"];
+
+/// A leaf element and its text. The closing name is compared in code.
+static XML_LEAF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"<([A-Za-z_][\w.:-]*)(\s[^<>]*)?>([^<>]*)</([A-Za-z_][\w.:-]*)\s*>")
+        .expect("pattern")
+});
+
+/// Most XML elements tested in one body.
+const MAX_XML_POINTS: usize = 20;
+
+/// A JSON Web Token.
+static JWT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*").expect("pattern")
+});
+
+/// `{"alg":"none","typ":"JWT"}`, encoded.
+const NONE_HEADER: &str = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0";
+
+/// Requests per host whose token is tested.
+const MAX_JWT_REQUESTS: u8 = 3;
+
 /// Shell separators for command injection.
 const SHELLS: &[&str] = &[";", "|", "&&", "\n"];
 
@@ -159,6 +188,8 @@ enum Place {
     Path(usize),
     Cookie,
     Header,
+    /// The text of an XML element, counted from 1 among the leaves.
+    Xml(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -176,6 +207,7 @@ impl Place {
             Place::Path(_) => "path",
             Place::Cookie => "cookie",
             Place::Header => "header",
+            Place::Xml(_) => "XML",
         }
     }
 
@@ -253,6 +285,73 @@ fn json_slot<'a>(
     Some(at)
 }
 
+/// The leaf elements of an XML body: those whose text holds no other
+/// element.
+fn xml_leaves(body: &str) -> Vec<regex::Captures<'_>> {
+    XML_LEAF
+        .captures_iter(body)
+        .filter(|c| c.get(1).map(|m| m.as_str()) == c.get(4).map(|m| m.as_str()))
+        .take(MAX_XML_POINTS)
+        .collect()
+}
+
+fn xml_unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn xml_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// The body with the text of leaf `n` (from 1) replaced, written as is.
+fn replace_leaf(body: &str, n: usize, text: &str) -> Option<String> {
+    let leaf = xml_leaves(body).into_iter().nth(n.checked_sub(1)?)?;
+    let range = leaf.get(3)?.range();
+    Some(format!(
+        "{}{text}{}",
+        &body[..range.start],
+        &body[range.end..]
+    ))
+}
+
+/// The body with an external entity declared and used in leaf `n`.
+fn with_entity(body: &str, n: usize, system: &str) -> Option<String> {
+    if body.contains("<!DOCTYPE") {
+        return None;
+    }
+    let used = replace_leaf(body, n, "&kxe;")?;
+    let start = if used.trim_start().starts_with("<?xml") {
+        used.find("?>")? + 2
+    } else {
+        0
+    };
+    let root = Regex::new(r"<([A-Za-z_][\w.:-]*)")
+        .ok()?
+        .captures(&used[start..])?
+        .get(1)?
+        .as_str()
+        .to_string();
+    Some(format!(
+        "{}<!DOCTYPE {root} [<!ENTITY kxe SYSTEM \"{system}\">]>{}",
+        &used[..start],
+        &used[start..]
+    ))
+}
+
+/// The request with its body replaced, Content-Length fixed.
+fn with_body(request: &[u8], body: &str) -> Vec<u8> {
+    let head_end = find_head_end(request).unwrap_or(request.len());
+    let mut out = request[..head_end].to_vec();
+    out.extend_from_slice(body.as_bytes());
+    fix_content_length(&out).unwrap_or(out)
+}
+
 /// Escapes what a cookie value cannot hold. Quotes and angle brackets are
 /// left as they are, as browsers and servers pass them through.
 fn encode_cookie(value: &str) -> String {
@@ -294,6 +393,38 @@ fn rewrite_header(request: &[u8], header: &str, edit: impl Fn(&str) -> Option<St
     let mut bytes = out.into_bytes();
     bytes.extend_from_slice(body);
     bytes
+}
+
+/// Where a request carries a JSON Web Token: the Authorization header,
+/// or else the first cookie holding one.
+fn jwt_point(request: &[u8]) -> Option<Point> {
+    let head_end = find_head_end(request).unwrap_or(request.len());
+    let head = String::from_utf8_lossy(&request[..head_end]);
+    let mut cookie = None;
+    for line in head.lines().skip(1) {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let (name, value) = (name.trim(), value.trim());
+        if name.eq_ignore_ascii_case("authorization") && JWT.is_match(value) {
+            return Some(Point {
+                place: Place::Header,
+                name: name.to_string(),
+                value: value.to_string(),
+            });
+        }
+        if cookie.is_none() && name.eq_ignore_ascii_case("cookie") {
+            cookie = value.split(';').find_map(|pair| {
+                let (key, value) = pair.split_once('=')?;
+                JWT.is_match(value).then(|| Point {
+                    place: Place::Cookie,
+                    name: key.trim().to_string(),
+                    value: value.trim().to_string(),
+                })
+            });
+        }
+    }
+    cookie
 }
 
 /// Cookies and the tested headers of a request head.
@@ -454,6 +585,13 @@ enum Step {
     },
     /// A page fetched again, unchanged, to find stored values in it.
     Revisit,
+    /// An external entity pointed at `XXE_FILES[index]`.
+    Xxe {
+        index: usize,
+    },
+    Jwt(JwtStep),
+    /// `X-Forwarded-Host` set to `HOST_PROBE`.
+    HostHeader,
     Template {
         syntax: &'static str,
         round: u8,
@@ -470,6 +608,18 @@ enum Step {
         id: String,
         separator: &'static str,
     },
+}
+
+/// The token probes, in the order they are sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JwtStep {
+    /// The signature changed.
+    BadSignature,
+    /// `alg: none` and no signature.
+    NoneAlg,
+    /// Something that is not a token at all, to show the request needs
+    /// one; `after` is what was accepted.
+    Garbage { none: bool },
 }
 
 struct Probe {
@@ -509,6 +659,10 @@ pub(crate) struct ScanWork {
     stage: usize,
     stored: u64,
     marker: Regex,
+    /// Requests per host whose token has been tested.
+    jwt_requests: HashMap<String, u8>,
+    /// Hosts already reported for the Host header.
+    host_header_hosts: HashSet<String>,
 }
 
 /// A value a probe left, and where.
@@ -632,6 +786,14 @@ fn points(request: &[u8]) -> Vec<Point> {
         && let Ok(value) = serde_json::from_str::<serde_json::Value>(&body)
     {
         json_points(&value, &mut Vec::new(), &mut out);
+    } else if media.contains("xml") {
+        for (i, leaf) in xml_leaves(&body).iter().enumerate() {
+            out.push(Point {
+                place: Place::Xml(i + 1),
+                name: leaf.get(1).map_or("", |m| m.as_str()).to_string(),
+                value: xml_unescape(leaf.get(3).map_or("", |m| m.as_str())),
+            });
+        }
     }
     out.extend(header_points(&String::from_utf8_lossy(head)));
     let mut seen = HashSet::new();
@@ -736,7 +898,33 @@ fn inject(request: &[u8], point: &Point, value: &str) -> Vec<u8> {
                 .collect();
             found.then(|| pairs.join("; "))
         }),
-        Place::Header => rewrite_header(request, &point.name, |_| Some(value.to_string())),
+        Place::Header => {
+            let out = rewrite_header(request, &point.name, |_| Some(value.to_string()));
+            if out != request {
+                return out;
+            }
+            // A header the request did not have goes after the start line.
+            let line_end = request
+                .iter()
+                .position(|&b| b == b'\n')
+                .map_or(request.len(), |i| i + 1);
+            let ending = if request[..line_end].ends_with(b"\r\n") {
+                "\r\n"
+            } else {
+                "\n"
+            };
+            let mut out = request[..line_end].to_vec();
+            out.extend_from_slice(format!("{}: {value}{ending}", point.name).as_bytes());
+            out.extend_from_slice(&request[line_end..]);
+            out
+        }
+        Place::Xml(n) => {
+            let text = String::from_utf8_lossy(body);
+            match replace_leaf(&text, n, &xml_escape(value)) {
+                Some(body) => with_body(request, &body),
+                None => request.to_vec(),
+            }
+        }
     }
 }
 
@@ -808,6 +996,8 @@ impl ScanWork {
             stage: 0,
             stored: 0,
             marker: Regex::new(&format!("kr{token}s?[0-9]+<x")).expect("pattern"),
+            jwt_requests: HashMap::new(),
+            host_header_hosts: HashSet::new(),
             token,
         }
     }
@@ -1005,8 +1195,53 @@ impl ScanWork {
                     ));
                 }
             }
+            if point.place == Place::Xml(1) && checks.contains("xxe") {
+                for index in 0..XXE_FILES.len() {
+                    self.push(probe("xxe", Step::Xxe { index }));
+                }
+                if self.callbacks.is_some() {
+                    let id = krypton_oast::new_id();
+                    self.push(probe(
+                        "xxe",
+                        Step::Blind {
+                            id,
+                            separator: "xxe",
+                        },
+                    ));
+                }
+            }
         }
-        points.len()
+        let mut extra = 0;
+        if checks.contains("host-header-injection") {
+            extra += 1;
+            self.push(Probe {
+                base: Arc::clone(&base),
+                point: Point {
+                    place: Place::Header,
+                    name: "X-Forwarded-Host".into(),
+                    value: String::new(),
+                },
+                check: "host-header-injection",
+                step: Step::HostHeader,
+            });
+        }
+        if checks.contains("jwt-signature")
+            && base.baseline_status.is_some_and(|s| s < 400)
+            && let Some(point) = jwt_point(&base.request)
+        {
+            let tested = self.jwt_requests.entry(base.host.clone()).or_default();
+            if *tested < MAX_JWT_REQUESTS {
+                *tested += 1;
+                extra += 1;
+                self.push(Probe {
+                    base: Arc::clone(&base),
+                    point,
+                    check: "jwt-signature",
+                    step: Step::Jwt(JwtStep::BadSignature),
+                });
+            }
+        }
+        points.len() + extra
     }
 
     /// The value a probe puts in its point.
@@ -1028,6 +1263,34 @@ impl ScanWork {
                 .replace("{o}", original)
                 .replace("{n}", &DELAYS[*phase].to_string()),
             Step::Store { value, .. } => value.clone(),
+            Step::Xxe { index } => XXE_FILES[*index].to_string(),
+            Step::HostHeader => HOST_PROBE.to_string(),
+            Step::Jwt(step) => {
+                let Some(token) = JWT.find(original) else {
+                    return original.clone();
+                };
+                let token = token.as_str();
+                let mut parts = token.splitn(3, '.');
+                let (_, payload, signature) = (
+                    parts.next().unwrap_or_default(),
+                    parts.next().unwrap_or_default(),
+                    parts.next().unwrap_or_default(),
+                );
+                let changed = match step {
+                    JwtStep::BadSignature => {
+                        let flipped: String = signature.chars().rev().collect();
+                        let flipped = if flipped == signature {
+                            format!("A{}", &signature[1.min(signature.len())..])
+                        } else {
+                            flipped
+                        };
+                        token.replacen(signature, &flipped, 1)
+                    }
+                    JwtStep::NoneAlg => format!("{NONE_HEADER}.{payload}."),
+                    JwtStep::Garbage { .. } => "krypton-not-a-token".to_string(),
+                };
+                original.replacen(token, &changed, 1)
+            }
             Step::Revisit => String::new(),
             Step::Template { syntax, round, .. } => {
                 let (a, b, _) = product(*round);
@@ -1080,7 +1343,20 @@ impl ScanWork {
             probe.point.place.as_str(),
             probe.point.name
         );
-        let found = if probe.check == "ssrf" {
+        let found = if probe.check == "xxe" {
+            Found {
+                title: "XML external entity (blind)".into(),
+                severity: Severity::High,
+                confidence: Confidence::Certain,
+                description: "An external entity declared in this request's XML body made the \
+                server fetch the callback address, so its XML parser resolves external \
+                entities. That can read local files and reach internal hosts."
+                    .into(),
+                remediation: "Turn off DTDs and external entities in the XML parser.",
+                look_for: format!("The callback server hears from the application with `{id}`."),
+                evidence: vec![(None, "request", value.to_string())],
+            }
+        } else if probe.check == "ssrf" {
             Found {
                 title: "Server-side request forgery".into(),
                 severity: Severity::High,
@@ -1121,6 +1397,11 @@ impl ScanWork {
 
     fn done(&self, probe: &Probe) -> bool {
         if self.reported.contains(&report_key(probe, probe.check)) {
+            return true;
+        }
+        if probe.check == "host-header-injection"
+            && self.host_header_hosts.contains(&probe.base.host)
+        {
             return true;
         }
         // Once a parameter is shown to be injectable, the slow probes
@@ -1387,10 +1668,30 @@ impl JobWork for ScanWork {
                 self.register(&probe, id, &value);
                 self.blind_sent.fetch_add(1, Ordering::Relaxed);
             }
-            let request = if matches!(probe.step, Step::Revisit) {
-                probe.base.request.clone()
+            let request = match &probe.step {
+                Step::Revisit => probe.base.request.clone(),
+                Step::Xxe { .. }
+                | Step::Blind {
+                    separator: "xxe", ..
+                } => {
+                    let Place::Xml(n) = probe.point.place else {
+                        continue;
+                    };
+                    let head_end =
+                        find_head_end(&probe.base.request).unwrap_or(probe.base.request.len());
+                    let body = String::from_utf8_lossy(&probe.base.request[head_end..]);
+                    match with_entity(&body, n, &value) {
+                        Some(body) => with_body(&probe.base.request, &body),
+                        None => continue,
+                    }
+                }
+                _ => inject(&probe.base.request, &probe.point, &value),
+            };
+            // A role would put its own token back over the probe's.
+            let role = if matches!(probe.step, Step::Jwt(_)) {
+                None
             } else {
-                inject(&probe.base.request, &probe.point, &value)
+                self.role.clone()
             };
             let planned = Planned {
                 target: probe.base.target.clone(),
@@ -1401,7 +1702,7 @@ impl JobWork for ScanWork {
                     probe.point.name.clone(),
                     value,
                 ],
-                role: self.role.clone(),
+                role,
                 inspect: None,
             };
             self.waiting.insert(id, probe);
@@ -1448,6 +1749,133 @@ impl JobWork for ScanWork {
                     && let Err(e) = self.store.set_callback_exchange(&id, exchange)
                 {
                     warn!("could not update a callback probe: {e}");
+                }
+            }
+            Step::Xxe { index } => {
+                for (sign, file) in FILE_SIGNS {
+                    if text.contains(sign) && !base.baseline.contains(sign) {
+                        self.report(
+                            &probe,
+                            exchange,
+                            Found {
+                                title: "XML external entity".into(),
+                                severity: Severity::High,
+                                confidence: Confidence::Certain,
+                                description: format!(
+                                    "An external entity pointed at {} and placed in this \
+                                     element returned the contents of {file}. The XML parser \
+                                     resolves external entities, which reads files and can \
+                                     reach internal hosts.",
+                                    XXE_FILES[index]
+                                ),
+                                remediation: "Turn off DTDs and external entities in the XML \
+                                parser.",
+                                look_for: format!("Look for `{sign}` in the response."),
+                                evidence: vec![
+                                    (exchange, "request", value.clone()),
+                                    (exchange, "response", around(&text, sign)),
+                                ],
+                            },
+                        );
+                        break;
+                    }
+                }
+            }
+            Step::HostHeader => {
+                let (headers, _) = split_message(response);
+                let location = header_values(headers, "location")
+                    .next()
+                    .unwrap_or_default();
+                let sign = format!("//{HOST_PROBE}");
+                let in_location = location.contains(HOST_PROBE);
+                if (in_location || text.contains(&sign)) && !base.baseline.contains(HOST_PROBE) {
+                    self.host_header_hosts.insert(base.host.clone());
+                    let shown = if in_location {
+                        format!("Location: {location}")
+                    } else {
+                        around(&text, &sign)
+                    };
+                    self.report(
+                        &probe,
+                        exchange,
+                        Found {
+                            title: "Host header injection".into(),
+                            severity: Severity::Medium,
+                            confidence: Confidence::Firm,
+                            description: "The application builds addresses from the \
+                            X-Forwarded-Host header. Where a cache keeps such a response, or \
+                            an email such as a password reset link is built this way, an \
+                            attacker can point users at a host of their own."
+                                .into(),
+                            remediation: "Build absolute addresses from a configured host \
+                            name, and trust forwarding headers only from your own proxies.",
+                            look_for: format!(
+                                "Look for `{HOST_PROBE}` in an address in the response."
+                            ),
+                            evidence: vec![
+                                (
+                                    exchange,
+                                    "request",
+                                    format!("X-Forwarded-Host: {HOST_PROBE}"),
+                                ),
+                                (exchange, "response", shown),
+                            ],
+                        },
+                    );
+                }
+            }
+            Step::Jwt(step) => {
+                let accepted = status.is_some_and(|s| s < 400)
+                    && alike(
+                        status,
+                        text.len(),
+                        base.baseline_status,
+                        base.baseline.len(),
+                    );
+                match step {
+                    JwtStep::BadSignature if accepted => {
+                        self.follow(&probe, Step::Jwt(JwtStep::Garbage { none: false }));
+                    }
+                    JwtStep::BadSignature => self.follow(&probe, Step::Jwt(JwtStep::NoneAlg)),
+                    JwtStep::NoneAlg if accepted => {
+                        self.follow(&probe, Step::Jwt(JwtStep::Garbage { none: true }));
+                    }
+                    JwtStep::Garbage { none } if !accepted => {
+                        let (title, description) = if none {
+                            (
+                                "JWT with alg none accepted",
+                                "The token was accepted with `alg: none` and no signature, \
+                                 while a request with no valid token was refused. Anyone \
+                                 can write a token with any claims, such as another user's \
+                                 id or an admin role.",
+                            )
+                        } else {
+                            (
+                                "JWT signature not verified",
+                                "The token was accepted with its signature changed, while \
+                                 a request with no valid token was refused. The server reads \
+                                 the claims without checking the signature, so anyone can \
+                                 change them.",
+                            )
+                        };
+                        self.report(
+                            &probe,
+                            exchange,
+                            Found {
+                                title: title.into(),
+                                severity: Severity::Critical,
+                                confidence: Confidence::Firm,
+                                description: description.into(),
+                                remediation: "Verify every token's signature with a fixed \
+                                algorithm and key, and refuse `alg: none`.",
+                                look_for: "Compare the responses to the changed token, to the \
+                                original, and to a request with no valid token."
+                                    .into(),
+                                evidence: vec![(exchange, "request", value.clone())],
+                            },
+                        );
+                    }
+                    _ => {}
                 }
             }
             Step::Store { key, .. } => {
@@ -2197,6 +2625,138 @@ mod tests {
             b"",
         );
         assert!(work.reported.is_empty());
+    }
+
+    #[test]
+    fn xml_elements_are_points_and_take_entities() {
+        let request = b"POST /api HTTP/1.1\r\nHost: a\r\nContent-Type: application/xml\r\nContent-Length: 1\r\n\r\n<?xml version=\"1.0\"?><order><id>7</id><note a=\"1\">hi &amp; bye</note></order>";
+        let all = points(request);
+        assert_eq!(named(&all), ["XML:id", "XML:note"]);
+        assert_eq!(all[1].value, "hi & bye");
+        let out = String::from_utf8(inject(request, &all[1], "x'<y")).expect("text");
+        assert!(
+            out.ends_with("<note a=\"1\">x'&lt;y</note></order>"),
+            "{out}"
+        );
+        let head_end = find_head_end(request).expect("head");
+        let body = String::from_utf8_lossy(&request[head_end..]).into_owned();
+        assert_eq!(
+            with_entity(&body, 1, "file:///etc/passwd").expect("entity"),
+            "<?xml version=\"1.0\"?><!DOCTYPE order [<!ENTITY kxe SYSTEM \"file:///etc/passwd\">]><order><id>&kxe;</id><note a=\"1\">hi &amp; bye</note></order>"
+        );
+    }
+
+    #[test]
+    fn an_entity_that_reads_a_file_is_xxe() {
+        let checks: HashSet<&'static str> = ["xxe"].into_iter().collect();
+        let request = b"POST /api HTTP/1.1\r\nHost: a\r\nContent-Type: text/xml\r\nContent-Length: 1\r\n\r\n<r><q>x</q></r>".to_vec();
+        let mut work = ScanWork::new(test_store(), None, None);
+        work.add(
+            ExchangeId::new(),
+            "http://a.test/api",
+            "POST",
+            request,
+            Some(b"HTTP/1.1 200 OK\r\n\r\nx"),
+            &checks,
+        );
+        drive(&mut work, |r| {
+            let text = String::from_utf8_lossy(r);
+            let body = if text.contains("SYSTEM \"file:///etc/passwd\"") && text.contains("&kxe;") {
+                "root:x:0:0:root:/root:/bin/sh"
+            } else {
+                "x"
+            };
+            (format!("HTTP/1.1 200 OK\r\n\r\n{body}").into_bytes(), 10)
+        });
+        assert_eq!(reported(&work), ["xxe XML:q"]);
+    }
+
+    /// Runs the token probes against a server that accepts what `accepts`
+    /// says, and refuses the rest.
+    fn jwt_scan(accepts: impl Fn(&str) -> bool) -> Vec<String> {
+        let token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl";
+        let checks: HashSet<&'static str> = ["jwt-signature"].into_iter().collect();
+        let request =
+            format!("GET /me HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer {token}\r\n\r\n")
+                .into_bytes();
+        let ok = b"HTTP/1.1 200 OK\r\n\r\nyou are user 1".to_vec();
+        let mut work = ScanWork::new(test_store(), None, None);
+        work.add(
+            ExchangeId::new(),
+            "http://a.test/me",
+            "GET",
+            request,
+            Some(&ok),
+            &checks,
+        );
+        drive(&mut work, |r| {
+            let text = String::from_utf8_lossy(r);
+            let sent = text
+                .lines()
+                .find_map(|l| l.strip_prefix("Authorization: Bearer "))
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if accepts(&sent) {
+                (ok.clone(), 10)
+            } else {
+                (b"HTTP/1.1 401 Unauthorized\r\n\r\nno".to_vec(), 10)
+            }
+        });
+        reported(&work)
+    }
+
+    #[test]
+    fn token_checks_need_the_server_to_refuse_a_bad_token() {
+        let original = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl";
+        // Checks the signature: nothing to report.
+        assert!(jwt_scan(|t| t == original).is_empty());
+        // Reads the claims without checking the signature.
+        assert_eq!(
+            jwt_scan(|t| t.matches('.').count() == 2),
+            ["jwt-signature header:Authorization"]
+        );
+        // Accepts unsigned tokens.
+        assert_eq!(
+            jwt_scan(|t| t == original || t.starts_with(NONE_HEADER)),
+            ["jwt-signature header:Authorization"]
+        );
+        // Needs no token at all: not a token flaw.
+        assert!(jwt_scan(|_| true).is_empty());
+    }
+
+    #[test]
+    fn a_forwarded_host_in_links_is_reported_once_per_host() {
+        let checks: HashSet<&'static str> = ["host-header-injection"].into_iter().collect();
+        let mut work = ScanWork::new(test_store(), None, None);
+        for path in ["/a", "/b"] {
+            let request = format!("GET {path} HTTP/1.1\r\nHost: a.test\r\n\r\n").into_bytes();
+            work.add(
+                ExchangeId::new(),
+                &format!("http://a.test{path}"),
+                "GET",
+                request,
+                Some(b"HTTP/1.1 200 OK\r\n\r\n<a href=\"http://a.test/x\">"),
+                &checks,
+            );
+        }
+        drive(&mut work, |r| {
+            let text = String::from_utf8_lossy(r);
+            let host = text
+                .lines()
+                .find_map(|l| l.strip_prefix("X-Forwarded-Host: "))
+                .unwrap_or("a.test")
+                .trim()
+                .to_string();
+            (
+                format!("HTTP/1.1 200 OK\r\n\r\n<a href=\"http://{host}/x\">").into_bytes(),
+                10,
+            )
+        });
+        assert_eq!(
+            reported(&work),
+            ["host-header-injection header:X-Forwarded-Host"]
+        );
     }
 
     #[test]

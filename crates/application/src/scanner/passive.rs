@@ -576,6 +576,78 @@ fn leaks(ctx: &Context<'_>, out: &mut Vec<Report>) {
     }
 }
 
+/// Secrets people leave in HMAC-signed tokens: framework defaults, the
+/// ones from tutorials and documentation, and common words.
+const WEAK_SECRETS: &[&str] = &[
+    "secret",
+    "Secret",
+    "SECRET",
+    "secretkey",
+    "secret_key",
+    "secret-key",
+    "SECRET_KEY",
+    "mysecret",
+    "my_secret",
+    "mysecretkey",
+    "supersecret",
+    "topsecret",
+    "s3cr3t",
+    "jwt",
+    "jwtsecret",
+    "jwt_secret",
+    "jwt-secret",
+    "JWT_SECRET",
+    "your-256-bit-secret",
+    "your-384-bit-secret",
+    "your-512-bit-secret",
+    "your_jwt_secret",
+    "secretOrPrivateKey",
+    "shhhhh",
+    "shhhhhhared-secret",
+    "keyboard cat",
+    "changeme",
+    "change_me",
+    "changethis",
+    "default",
+    "key",
+    "private",
+    "token",
+    "auth",
+    "password",
+    "Password",
+    "pass",
+    "admin",
+    "test",
+    "testing",
+    "dev",
+    "development",
+    "qwerty",
+    "letmein",
+    "123456",
+    "12345678",
+    "1234567890",
+    "abc123",
+    "hello",
+    "app",
+    "api",
+];
+
+/// The secret a token is signed with, if it is one of `WEAK_SECRETS`.
+fn weak_secret(token: &str, alg: &str) -> Option<&'static str> {
+    let algorithm = match alg {
+        "HS256" => aws_lc_rs::hmac::HMAC_SHA256,
+        "HS384" => aws_lc_rs::hmac::HMAC_SHA384,
+        "HS512" => aws_lc_rs::hmac::HMAC_SHA512,
+        _ => return None,
+    };
+    let (signed, signature) = token.rsplit_once('.')?;
+    let signature = krypton_codec::jwt::decode_base64url(signature)?;
+    WEAK_SECRETS.iter().copied().find(|secret| {
+        let key = aws_lc_rs::hmac::Key::new(algorithm, secret.as_bytes());
+        aws_lc_rs::hmac::verify(&key, signed.as_bytes(), &signature).is_ok()
+    })
+}
+
 fn tokens(ctx: &Context<'_>, out: &mut Vec<Report>) {
     let head = String::from_utf8_lossy(ctx.request_headers);
     let mut found =
@@ -603,7 +675,25 @@ fn tokens(ctx: &Context<'_>, out: &mut Vec<Report>) {
                     server.",
                 evidence: ctx.evidence(&jwt.location, &shown),
             });
-        } else if jwt.claims.get("exp").is_none() {
+        } else if let Some(secret) = weak_secret(&jwt.token, &alg) {
+            out.push(Report {
+                check: "jwt-weak-secret",
+                title: "JWT signed with a guessable secret".into(),
+                severity: Severity::Critical,
+                confidence: Confidence::Certain,
+                host_wide: true,
+                detail: jwt.location.clone(),
+                description: format!(
+                    "A JSON Web Token's {alg} signature checks out with the secret `{secret}`, \
+                     one of a short list of common ones. Anyone can sign tokens with any \
+                     claims."
+                ),
+                remediation: "Sign tokens with a long random secret kept out of the code, \
+                    and change it now, since every token signed with this one can be forged.",
+                evidence: ctx.evidence(&jwt.location, &shown),
+            });
+        }
+        if jwt.signed && !alg.eq_ignore_ascii_case("none") && jwt.claims.get("exp").is_none() {
             out.push(Report {
                 check: "jwt-without-expiry",
                 title: "JWT without an expiry".into(),
@@ -807,6 +897,20 @@ mod tests {
             "HTTP/1.1 200 OK\r\n\r\nok",
         );
         assert_eq!(checks(&found), ["jwt-unsigned", "sensitive-data-in-url"]);
+    }
+
+    #[test]
+    fn a_token_signed_with_a_common_secret_is_reported() {
+        // The jwt.io example, signed with `your-256-bit-secret`.
+        let token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+        let found = run(
+            "http://a.test/x",
+            &format!("GET /x HTTP/1.1\r\nAuthorization: Bearer {token}\r\n\r\n"),
+            "HTTP/1.1 200 OK\r\n\r\nok",
+        );
+        assert_eq!(checks(&found), ["jwt-weak-secret", "jwt-without-expiry"]);
+        assert_eq!(weak_secret(token, "HS256"), Some("your-256-bit-secret"));
+        assert_eq!(weak_secret(token, "RS256"), None);
     }
 
     #[test]

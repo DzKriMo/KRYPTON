@@ -353,7 +353,8 @@ struct ScanArgs {
     /// sql-injection-error, sql-injection-boolean, sql-injection-time,
     /// path-traversal, open-redirect, template-injection,
     /// command-injection, ssrf, command-injection-blind, stored-xss,
-    /// stored-template-injection.
+    /// stored-template-injection, xxe, jwt-signature,
+    /// host-header-injection.
     #[arg(long)]
     check: Vec<String>,
     /// Also test requests whose method may change data. Stored values
