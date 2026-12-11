@@ -154,13 +154,16 @@ impl Krypton {
         for id in &spec.exchanges {
             let record = self.exchange(*id)?;
             let method = record.method.to_ascii_uppercase();
-            if method == "CONNECT"
-                || record.request_truncated
-                || (!spec.include_unsafe && !SAFE_METHODS.contains(&method.as_str()))
-            {
+            if method == "CONNECT" || record.request_truncated {
                 continue;
             }
             let request = store.blob(record.request_blob)?;
+            if !spec.include_unsafe
+                && !SAFE_METHODS.contains(&method.as_str())
+                && !crate::graphql::is_graphql_read(&request)
+            {
+                continue;
+            }
             let response = record.response_blob.map(|b| store.blob(b)).transpose()?;
             let found = work.add(
                 record.id,

@@ -104,6 +104,10 @@ enum Command {
     /// a session cookie or a reset code, and judge how hard the next one
     /// is to guess.
     Sequencer(SequencerArgs),
+    /// Read a GraphQL endpoint's schema and send one operation for each
+    /// query, with its arguments as variables, so `krypton scan` can test
+    /// every argument. Mutations change data and are sent only when asked.
+    Graphql(GraphqlArgs),
     /// Fill a request template's positions with payloads and send every
     /// request as a job. Positions are marked with pairs of §.
     Intruder(IntruderArgs),
@@ -830,6 +834,25 @@ struct SendArgs {
 }
 
 #[derive(Args)]
+struct GraphqlArgs {
+    /// The endpoint, such as https://app.test/graphql. Must be in scope.
+    #[arg(long)]
+    url: String,
+    /// Also send mutations, which change data.
+    #[arg(long)]
+    mutations: bool,
+    /// Send as this role.
+    #[arg(long)]
+    role: Option<String>,
+    /// Requests per second (at most 50).
+    #[arg(long)]
+    rate: Option<f64>,
+    /// Requests in flight at once (at most 20).
+    #[arg(long)]
+    concurrency: Option<u32>,
+}
+
+#[derive(Args)]
 struct SequencerArgs {
     /// The captured exchange whose request hands out the token.
     #[arg(long, value_name = "ID", required_unless_present = "job")]
@@ -1274,6 +1297,7 @@ fn main() -> anyhow::Result<()> {
         Command::Send(args) => commands::send(&cli.project, args),
         Command::Race(args) => commands::race(&cli.project, args),
         Command::Sequencer(args) => jobs::sequencer(&cli.project, args),
+        Command::Graphql(args) => jobs::graphql(&cli.project, args),
         Command::Intruder(args) => jobs::intruder(&cli.project, args),
         Command::Crawl(args) => jobs::crawl(&cli.project, args),
         Command::Browse(args) => jobs::browse(&cli.project, args),

@@ -165,8 +165,21 @@ impl Krypton {
                 Source::Intruder | Source::Access | Source::Scanner
             ) || record.response_blob.is_none()
                 || method == "CONNECT"
-                || (!include_unsafe && !SAFE_METHODS.contains(&method.as_str()))
-                || !seen.insert((method, record.url.clone()))
+            {
+                continue;
+            }
+            // GraphQL operations all go to one URL: each is told apart by
+            // its body, and one that only reads is as safe as a GET.
+            let graphql = if method == "POST" {
+                let request = self.store().blob(record.request_blob)?;
+                crate::graphql::is_graphql_read(&request).then(|| {
+                    String::from_utf8_lossy(crate::sitemap::split_message(&request).1).into_owned()
+                })
+            } else {
+                None
+            };
+            if (!include_unsafe && graphql.is_none() && !SAFE_METHODS.contains(&method.as_str()))
+                || !seen.insert((method, record.url.clone(), graphql))
             {
                 continue;
             }

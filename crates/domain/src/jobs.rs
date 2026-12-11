@@ -263,6 +263,20 @@ fn default_discover_depth() -> u32 {
     2
 }
 
+/// A GraphQL endpoint to read the schema of and send operations to
+/// (ADR 0033).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphqlSpec {
+    /// The endpoint, such as `https://app.test/graphql`.
+    pub url: String,
+    /// Also send mutations, which change data.
+    #[serde(default)]
+    pub include_mutations: bool,
+    /// Send as this role (ADR 0016).
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
 /// A token to collect many samples of, for the sequencer (ADR 0032).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SequencerSpec {

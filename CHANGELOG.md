@@ -7,6 +7,11 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- GraphQL (ADR 0033): `krypton graphql` reads the schema through
+  introspection and sends one operation per query, arguments as
+  variables, so the scanner tests each. Read-only GraphQL POSTs are
+  scanned like GETs. Passive checks report introspection and field
+  suggestions.
 - The sequencer (ADR 0032): `krypton sequencer` collects many samples
   of a token from a cookie, header or pattern, and reports repeats,
   counters, per-position entropy and bit tests, with a verdict.

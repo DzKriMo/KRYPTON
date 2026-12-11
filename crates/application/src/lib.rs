@@ -14,6 +14,7 @@ mod diff;
 mod discover;
 mod dom;
 mod export;
+mod graphql;
 mod holds;
 mod inspector;
 mod intercept;

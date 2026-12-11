@@ -512,6 +512,43 @@ pub fn jobs(project: &Path, cmd: JobsCommand) -> Result<()> {
     Ok(())
 }
 
+pub fn graphql(project: &Path, args: crate::GraphqlArgs) -> Result<()> {
+    let app = open(project)?;
+    let spec = krypton_domain::GraphqlSpec {
+        url: args.url.clone(),
+        include_mutations: args.mutations,
+        role: args.role.clone(),
+    };
+    let limits = limits_from(args.rate, args.concurrency, None);
+    let options = app.client_options()?;
+    let job = app.start_graphql(&Actor::Cli, "", &spec, limits, options)?;
+    let record = run_in_foreground(&app, job)?;
+    let results = app.job_results(
+        record.id,
+        &ResultQuery {
+            limit: 1000,
+            ..ResultQuery::default()
+        },
+    )?;
+    if results.len() <= 1 {
+        println!("No operations: the endpoint did not answer introspection with a schema.");
+        return Ok(());
+    }
+    for r in results.iter().skip(1) {
+        let status = r.status.map_or_else(|| "---".into(), |s| s.to_string());
+        println!(
+            "{status:>3}  {}",
+            r.payloads.first().map_or("", String::as_str)
+        );
+    }
+    println!(
+        "{} operations sent and recorded. Test their arguments with: krypton scan --url {}",
+        results.len() - 1,
+        args.url
+    );
+    Ok(())
+}
+
 pub fn sequencer(project: &Path, args: crate::SequencerArgs) -> Result<()> {
     let app = open(project)?;
     let id = match &args.job {

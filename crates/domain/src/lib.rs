@@ -27,9 +27,9 @@ pub use findings::{
 };
 pub use ids::{AuditId, BlobId, ExchangeId, ProjectId};
 pub use jobs::{
-    AccessSpec, AccessVerdict, AttackType, CrawlSpec, DiscoverSpec, IntruderSpec, JobLimits,
-    JobRecord, JobResult, JobStatus, PayloadProcessor, PayloadSet, PayloadSource, ScanSpec,
-    SequencerSpec, default_exclude,
+    AccessSpec, AccessVerdict, AttackType, CrawlSpec, DiscoverSpec, GraphqlSpec, IntruderSpec,
+    JobLimits, JobRecord, JobResult, JobStatus, PayloadProcessor, PayloadSet, PayloadSource,
+    ScanSpec, SequencerSpec, default_exclude,
 };
 pub use project::ProjectInfo;
 pub use repeater::{RepeaterCollection, RepeaterTab, Variable, is_variable_name};

@@ -1075,7 +1075,9 @@ impl ScanWork {
             {
                 self.revisits.push(Arc::clone(&base));
             }
-        } else if !matches!(method.as_str(), "HEAD" | "OPTIONS") {
+        } else if !matches!(method.as_str(), "HEAD" | "OPTIONS")
+            && !crate::graphql::is_graphql_read(&base.request)
+        {
             for point in &points {
                 if self.stores.len() < MAX_STORE_POINTS && !matches!(point.place, Place::Path(_)) {
                     self.stores.push((Arc::clone(&base), point.clone()));

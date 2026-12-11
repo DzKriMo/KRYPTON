@@ -280,6 +280,7 @@ pub(crate) fn check(view: &ExchangeView<'_>) -> Vec<Sighting> {
     tokens(&ctx, &mut reports);
     urls(&ctx, &mut reports);
     exposed_files(&ctx, &mut reports);
+    graphql(&ctx, &mut reports);
     reports.into_iter().map(|r| r.into_sighting(&ctx)).collect()
 }
 
@@ -839,6 +840,41 @@ fn exposed_files(ctx: &Context<'_>, out: &mut Vec<Report>) {
             remediation: "Remove the file from the web root, or refuse requests for it in \
                 the server's configuration.",
             evidence: ctx.evidence("response", found.as_str()),
+        });
+    }
+}
+
+fn graphql(ctx: &Context<'_>, out: &mut Vec<Report>) {
+    if ctx.body.contains("\"__schema\"") && ctx.body.contains("\"queryType\"") {
+        out.push(Report {
+            check: "graphql-introspection",
+            title: "GraphQL introspection enabled".into(),
+            severity: Severity::Low,
+            confidence: Confidence::Certain,
+            host_wide: false,
+            detail: ctx.url.path().to_string(),
+            description: "The GraphQL endpoint answers introspection, handing anyone its whole \
+                schema: every query, mutation, argument and type, including ones the \
+                application's pages never use."
+                .into(),
+            remediation: "Turn introspection off in production, or allow it only to \
+                authenticated staff.",
+            evidence: ctx.evidence("response", "\"__schema\""),
+        });
+    }
+    if ctx.body.contains("Cannot query field") && ctx.body.contains("Did you mean") {
+        out.push(Report {
+            check: "graphql-field-suggestions",
+            title: "GraphQL suggests field names".into(),
+            severity: Severity::Low,
+            confidence: Confidence::Certain,
+            host_wide: false,
+            detail: ctx.url.path().to_string(),
+            description: "Errors for unknown fields suggest real ones, so the schema can be \
+                guessed field by field even with introspection turned off."
+                .into(),
+            remediation: "Turn field suggestions off in production.",
+            evidence: ctx.evidence("response", "Did you mean"),
         });
     }
 }
